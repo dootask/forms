@@ -47,10 +47,24 @@ describe('Forms core logic', () => {
         required: true,
         condition: { fieldId: 'q1', operator: 'equals', value: '参加' },
       },
+      {
+        id: 'q3',
+        type: 'text',
+        title: '未选参加时的补充说明',
+        required: false,
+        condition: { fieldId: 'q1', operator: 'not_equals', value: '参加' },
+      },
     ]
 
+    // When source field is unanswered, BOTH equals and not_equals MUST stay hidden
+    expect(isFieldVisible(fields[1], {}, fields)).toBe(false)
+    expect(isFieldVisible(fields[2], {}, fields)).toBe(false)
+    expect(isFieldVisible(fields[2], { q1: '' }, fields)).toBe(false)
+
     expect(isFieldVisible(fields[1], { q1: '参加' }, fields)).toBe(true)
+    expect(isFieldVisible(fields[2], { q1: '参加' }, fields)).toBe(false)
     expect(isFieldVisible(fields[1], { q1: '不参加' }, fields)).toBe(false)
+    expect(isFieldVisible(fields[2], { q1: '不参加' }, fields)).toBe(true)
 
     // Hidden required field should NOT trigger validation error
     const resHidden = validateSubmissionAnswers(fields, { q1: '不参加' })
@@ -127,17 +141,47 @@ describe('Forms core logic', () => {
     }
     expect(form.status).toBe('draft')
 
-    // 2. Public GET hides password & reports not accepting while draft
+    // 2. Public GET hides password & fields before unlock (pre-gate)
     const pubDraftRes = await handleGetPublicForm(
       new Request(`http://localhost/apps/forms/api/public/${form.shareToken}`),
       form.shareToken,
     )
     const pubDraft = (await pubDraftRes.json()) as {
-      form: { acceptingResponses: boolean; requiresPassword: boolean; accessPassword?: string }
+      form: {
+        acceptingResponses: boolean
+        requiresPassword: boolean
+        passwordUnlocked: boolean
+        fields: Array<unknown>
+        accessPassword?: string
+      }
     }
     expect(pubDraft.form.acceptingResponses).toBe(false)
     expect(pubDraft.form.requiresPassword).toBe(true)
+    expect(pubDraft.form.passwordUnlocked).toBe(false)
+    expect(pubDraft.form.fields).toEqual([])
     expect(pubDraft.form.accessPassword).toBeUndefined()
+
+    // 2b. Wrong password on GET returns 403; correct password returns full fields
+    const pubGetWrong = await handleGetPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}`, {
+        headers: { 'X-Form-Password': 'wrong' },
+      }),
+      form.shareToken,
+    )
+    expect(pubGetWrong.status).toBe(403)
+
+    const pubGetOk = await handleGetPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}`, {
+        headers: { 'X-Form-Password': 'secret' },
+      }),
+      form.shareToken,
+    )
+    expect(pubGetOk.status).toBe(200)
+    const pubUnlocked = (await pubGetOk.json()) as {
+      form: { passwordUnlocked: boolean; fields: Array<unknown> }
+    }
+    expect(pubUnlocked.form.passwordUnlocked).toBe(true)
+    expect(pubUnlocked.form.fields.length).toBeGreaterThan(0)
 
     // 3. Publish form
     const pubStatusRes = await handleUpdateFormStatus(

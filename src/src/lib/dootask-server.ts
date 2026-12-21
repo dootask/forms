@@ -137,7 +137,7 @@ export async function listDooTaskProjects(
   const res = await client.get<{
     data?: Array<{ id?: number; name?: string; desc?: string; personal?: number }>
     list?: Array<{ id?: number; name?: string; desc?: string; personal?: number }>
-  }>('project/lists', {
+  }>('/api/project/lists', {
     archived: 'no',
     getstatistics: 'no',
     pagesize: 100,
@@ -196,7 +196,7 @@ export async function createDooTaskTask(
   }
 
   const created = await client.post<{ id?: number; name?: string }>(
-    'project/task/add',
+    '/api/project/task/add',
     payload,
   )
   const taskId = Number(created?.id)
@@ -253,11 +253,11 @@ export async function sendSubmissionNotifications(params: {
             bot_name: DEFAULT_BOT_NAME,
           })
         } else {
-          const dlg = await client.post<{ id?: number }>('dialog/open/user', {
+          const dlg = await client.post<{ id?: number }>('/api/dialog/open/user', {
             userid,
           })
           if (dlg?.id) {
-            await client.post('dialog/msg/sendtext', {
+            await client.post('/api/dialog/msg/sendtext', {
               dialog_id: dlg.id,
               text,
             })

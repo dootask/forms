@@ -67,6 +67,7 @@ export interface PublicFormDTO {
   fields: Array<FormField>
   accessMode: AccessMode
   requiresPassword: boolean
+  passwordUnlocked: boolean
   anonymous: boolean
   maxResponses: number | null
   deadlineAt: string | null

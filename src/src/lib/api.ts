@@ -173,9 +173,10 @@ export const formsApi = {
     URL.revokeObjectURL(url)
   },
 
-  getPublicForm: (shareToken: string) =>
+  getPublicForm: (shareToken: string, password?: string) =>
     apiFetch<{ form: PublicFormDTO }>(`/public/${encodeURIComponent(shareToken)}`, {
       skipAuth: true,
+      headers: password !== undefined ? { 'X-Form-Password': password } : undefined,
     }),
 
   submitPublicForm: async (

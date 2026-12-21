@@ -32,19 +32,28 @@ export function isFieldVisible(
   }
 
   const raw = answers[cond.fieldId]
+  const isEmpty =
+    raw === undefined ||
+    raw === null ||
+    (typeof raw === 'string' && raw.trim() === '') ||
+    (Array.isArray(raw) && raw.length === 0)
+
+  // 源题尚未作答时，不触发依赖显示（含 not_equals）
+  if (isEmpty) return false
+
   const target = cond.value ?? ''
 
   if (cond.operator === 'equals') {
     if (Array.isArray(raw)) return raw.map(String).includes(target)
-    return String(raw ?? '') === target
+    return String(raw) === target
   }
   if (cond.operator === 'not_equals') {
     if (Array.isArray(raw)) return !raw.map(String).includes(target)
-    return String(raw ?? '') !== target
+    return String(raw) !== target
   }
   if (cond.operator === 'includes') {
     if (Array.isArray(raw)) return raw.map(String).includes(target)
-    return String(raw ?? '').includes(target)
+    return String(raw).includes(target)
   }
   return true
 }

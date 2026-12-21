@@ -11,14 +11,32 @@ import { validateSubmissionAnswers } from '#/lib/validation'
 /**
  * 公开获取表单定义（免 DooTask 登录）：
  * - 返回脱敏后的 PublicFormDTO（绝不泄露 accessPassword 或 notifyUserIds）
+ * - password 访问模式前置门禁：未传密码时不返回 fields；传错密码返回 403；密码正确返回完整 fields
  */
 export async function handleGetPublicForm(
-  _request: Request,
+  request: Request,
   shareToken: string,
 ): Promise<Response> {
   const form = getFormByShareToken(shareToken)
   if (!form) return notFound('表单不存在或链接已失效')
-  return Response.json({ form: toPublicFormDTO(form) })
+
+  const requiresPassword =
+    form.settings.accessMode === 'password' && Boolean(form.settings.accessPassword)
+  if (requiresPassword) {
+    const providedPassword = request.headers.get('x-form-password')
+    if (providedPassword === null) {
+      return Response.json({ form: toPublicFormDTO(form, false) })
+    }
+    if (providedPassword !== form.settings.accessPassword) {
+      return Response.json(
+        { error: '访问密码不正确', code: 'INVALID_PASSWORD' },
+        { status: 403 },
+      )
+    }
+    return Response.json({ form: toPublicFormDTO(form, true) })
+  }
+
+  return Response.json({ form: toPublicFormDTO(form, true) })
 }
 
 /**

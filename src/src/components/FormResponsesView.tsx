@@ -63,6 +63,8 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
 
   // 转任务状态
   const [projects, setProjects] = useState<Array<DooTaskProjectLite>>([])
+  const [projectsLoading, setProjectsLoading] = useState(false)
+  const [projectsError, setProjectsError] = useState<string | null>(null)
   const [projectId, setProjectId] = useState<number>(0)
   const [taskTitle, setTaskTitle] = useState('')
   const [assignees, setAssignees] = useState<Array<UserLite>>([])
@@ -112,18 +114,30 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
     }
   }, [mode, loadResponses, loadStats])
 
+  const loadProjects = useCallback(async () => {
+    setProjectsLoading(true)
+    setProjectsError(null)
+    try {
+      const res = await formsApi.listProjects()
+      setProjects(res.items)
+      if (res.items.length > 0) {
+        setProjectId((prev) => (prev > 0 ? prev : res.items[0].id))
+      }
+    } catch (err) {
+      setProjectsError(
+        err instanceof Error ? err.message : t('projectsLoadFailed'),
+      )
+    } finally {
+      setProjectsLoading(false)
+    }
+  }, [t])
+
   const openDetail = async (resp: FormResponseDTO) => {
     setSelected(resp)
     setTaskTitle(`[${form.title}] ${resp.submitterName} 的提交`)
     setAssignees([])
     if (projects.length === 0) {
-      try {
-        const res = await formsApi.listProjects()
-        setProjects(res.items)
-        if (res.items.length > 0) setProjectId(res.items[0].id)
-      } catch {
-        // 脱离宿主或无项目权限时忽略
-      }
+      void loadProjects()
     }
   }
 
@@ -412,7 +426,7 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-3" />
           <input
             type="text"
-            className="fm-input pl-9"
+            className="fm-input with-icon"
             placeholder={t('searchResponsesPlaceholder')}
             value={keyword}
             onChange={(e) => {
@@ -645,21 +659,39 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
                       <label className="text-xs text-text-2">
                         {t('selectProject')}
                       </label>
-                      <select
-                        className="fm-input"
-                        value={projectId}
-                        onChange={(e) => setProjectId(Number(e.target.value))}
-                      >
-                        {projects.length === 0 ? (
-                          <option value={0}>暂无可用项目</option>
-                        ) : (
-                          projects.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))
-                        )}
-                      </select>
+                      {projectsError ? (
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-danger-soft px-3 py-2 text-xs text-danger-text">
+                          <span className="truncate">
+                            {t('projectsLoadFailed')}: {projectsError}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void loadProjects()}
+                            className="shrink-0 rounded-lg bg-block px-2.5 py-1 text-xs font-medium text-foreground"
+                          >
+                            {t('retry')}
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          className="fm-input"
+                          disabled={projectsLoading}
+                          value={projectId}
+                          onChange={(e) => setProjectId(Number(e.target.value))}
+                        >
+                          {projectsLoading ? (
+                            <option value={0}>{t('loading')}</option>
+                          ) : projects.length === 0 ? (
+                            <option value={0}>暂无可用项目</option>
+                          ) : (
+                            projects.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      )}
                     </div>
 
                     <div className="space-y-1">

@@ -274,8 +274,8 @@ function FormsWorkspacePage() {
         </header>
 
         {/* 二级 Tab */}
-        <div className="border-b border-separator bg-surface px-4 md:px-6 overflow-x-auto">
-          <div className="flex items-center gap-1 py-2">
+        <div className="border-b border-separator bg-surface px-2.5 sm:px-4 md:px-6">
+          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1 py-2">
             {(
               [
                 { key: 'design', labelKey: 'tabDesign', icon: FileEdit },
@@ -291,14 +291,14 @@ function FormsWorkspacePage() {
                   key={tab.key}
                   type="button"
                   onClick={() => setActiveTab(tab.key)}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-xl px-1.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap transition-colors ${
                     active
                       ? 'bg-primary-soft text-primary-text'
                       : 'text-text-2 fm-hover-fill'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  {t(tab.labelKey)}
+                  <Icon className="h-3.5 w-3.5 shrink-0 hidden sm:inline" />
+                  <span className="truncate">{t(tab.labelKey)}</span>
                 </button>
               )
             })}
@@ -411,7 +411,7 @@ function FormsWorkspacePage() {
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-3" />
             <input
               type="text"
-              className="fm-input pl-9 bg-block"
+              className="fm-input with-icon bg-block"
               placeholder={t('searchPlaceholder')}
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}

@@ -147,7 +147,7 @@ export function getFormByShareToken(token: string): FormDTO | null {
   return row ? rowToForm(row) : null
 }
 
-export function toPublicFormDTO(form: FormDTO): PublicFormDTO {
+export function toPublicFormDTO(form: FormDTO, passwordUnlocked = false): PublicFormDTO {
   let closedReason: PublicFormDTO['closedReason'] = null
   if (form.status === 'draft') closedReason = 'not_published'
   else if (form.status === 'paused') closedReason = 'paused'
@@ -164,15 +164,20 @@ export function toPublicFormDTO(form: FormDTO): PublicFormDTO {
     closedReason = 'deadline_passed'
   }
 
+  const requiresPassword =
+    form.settings.accessMode === 'password' && Boolean(form.settings.accessPassword)
+  const unlocked = !requiresPassword || passwordUnlocked
+
   return {
     id: form.id,
     shareToken: form.shareToken,
     title: form.title,
     description: form.description,
     status: form.status,
-    fields: form.fields,
+    fields: unlocked ? form.fields : [],
     accessMode: form.settings.accessMode,
-    requiresPassword: form.settings.accessMode === 'password',
+    requiresPassword,
+    passwordUnlocked: unlocked,
     anonymous: form.settings.anonymous,
     maxResponses: form.settings.maxResponses ?? null,
     deadlineAt: form.settings.deadlineAt ?? null,

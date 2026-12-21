@@ -36,6 +36,8 @@ function PublicFormFillPage() {
   const [answers, setAnswers] = useState<Record<string, unknown>>({})
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [password, setPassword] = useState('')
+  const [unlockError, setUnlockError] = useState<string | null>(null)
+  const [unlocking, setUnlocking] = useState(false)
   const [guestName, setGuestName] = useState('')
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -62,6 +64,21 @@ function PublicFormFillPage() {
       cancelled = true
     }
   }, [token])
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!password.trim()) return
+    setUnlockError(null)
+    setUnlocking(true)
+    try {
+      const res = await formsApi.getPublicForm(token, password)
+      setForm(res.form)
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : '访问密码不正确')
+    } finally {
+      setUnlocking(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -156,6 +173,49 @@ function PublicFormFillPage() {
             <h1 className="text-lg font-semibold">{form.title}</h1>
             <p className="text-sm text-text-2">{closedLabel(form.closedReason)}</p>
           </div>
+        ) : form.requiresPassword && !form.passwordUnlocked ? (
+          <form
+            onSubmit={handleUnlock}
+            className="rounded-2xl bg-block p-6 md:p-8 space-y-4 max-w-md mx-auto mt-8"
+          >
+            <div className="h-1.5 w-14 rounded-full bg-brand" />
+            <div>
+              <h1 className="text-xl font-semibold text-foreground">{form.title}</h1>
+              {form.description ? (
+                <p className="mt-1.5 text-sm text-text-2 leading-relaxed">
+                  {form.description}
+                </p>
+              ) : null}
+            </div>
+            <div className="space-y-2 pt-2 border-t border-separator">
+              <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                <Lock className="h-4 w-4 text-warning-text shrink-0" />
+                <span>{t('publicPasswordRequired')}</span>
+              </div>
+              <input
+                type="password"
+                required
+                autoFocus
+                className="fm-input"
+                placeholder={t('settingsPasswordPlaceholder')}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+            {unlockError ? (
+              <div className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-xs text-danger-text">
+                {unlockError}
+              </div>
+            ) : null}
+            <button
+              type="submit"
+              disabled={unlocking}
+              className="w-full inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"
+            >
+              <Lock className="h-4 w-4" />
+              {unlocking ? t('unlocking') : t('unlockForm')}
+            </button>
+          </form>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {form.accessMode === 'internal' ? (
@@ -182,23 +242,6 @@ function PublicFormFillPage() {
                 }
               }}
             />
-
-            {form.requiresPassword ? (
-              <div className="rounded-2xl bg-block p-5 space-y-2">
-                <div className="flex items-center gap-1.5 text-sm font-medium">
-                  <Lock className="h-4 w-4 text-warning-text" />
-                  <span>{t('publicPasswordRequired')}</span>
-                </div>
-                <input
-                  type="password"
-                  required
-                  className="fm-input"
-                  placeholder={t('settingsPasswordPlaceholder')}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </div>
-            ) : null}
 
             {form.accessMode !== 'internal' ? (
               <div className="rounded-2xl bg-block p-5 space-y-1.5">
