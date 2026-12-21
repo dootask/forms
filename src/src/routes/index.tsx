@@ -12,6 +12,7 @@ import {
   FileEdit,
   Globe,
   LayoutTemplate,
+  Loader2,
   Lock,
   PauseCircle,
   PlayCircle,
@@ -75,9 +76,14 @@ function FormsWorkspacePage() {
   const [draftFields, setDraftFields] = useState<Array<FormField>>([])
   const [draftSettings, setDraftSettings] = useState<FormSettings | null>(null)
   const [saving, setSaving] = useState(false)
+  const [titleTipOpen, setTitleTipOpen] = useState(false)
   const [shareTarget, setShareTarget] = useState<FormDTO | null>(null)
 
-  useBackLayer(Boolean(activeForm), () => setActiveForm(null), { escape: false })
+  useBackLayer(titleTipOpen, () => setTitleTipOpen(false))
+  useBackLayer(Boolean(activeForm), () => {
+    setTitleTipOpen(false)
+    setActiveForm(null)
+  }, { escape: false })
 
   const loadForms = useCallback(async () => {
     setLoading(true)
@@ -328,34 +334,59 @@ function FormsWorkspacePage() {
         <header className="fm-app-header border-b border-separator bg-surface/90 backdrop-blur sticky top-0 z-30">
           <button
             type="button"
-            onClick={() => setActiveForm(null)}
+            onClick={() => {
+              setTitleTipOpen(false)
+              setActiveForm(null)
+            }}
             className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill shrink-0"
             title={t('backToList')}
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
 
-          <div className="min-w-0 flex-1 flex items-center gap-2">
-            <h1 className="text-sm md:text-base font-semibold truncate">
+          <div className="relative min-w-0 flex-1 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTitleTipOpen((v) => !v)}
+              className="min-w-0 max-w-full text-left text-sm md:text-base font-semibold truncate rounded-md py-0.5 focus:outline-none"
+              title={draftTitle || activeForm.title}
+              aria-expanded={titleTipOpen}
+            >
               {draftTitle || activeForm.title}
-            </h1>
+            </button>
             <span
               className={`hidden sm:inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium shrink-0 ${badge.cls}`}
             >
               {t(badge.labelKey)}
             </span>
+
+            {titleTipOpen ? (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setTitleTipOpen(false)}
+                />
+                <div
+                  role="tooltip"
+                  className="absolute left-0 top-full mt-2 z-50 w-max max-w-[min(24rem,calc(100vw-32px))] rounded-xl bg-overlay px-3.5 py-2.5 text-sm font-medium text-foreground shadow-[var(--overlay-shadow)] border border-separator break-words leading-snug"
+                >
+                  {draftTitle || activeForm.title}
+                </div>
+              </>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => void handleToggleSubscription(activeForm)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+              className={`inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1.5 rounded-lg sm:px-2.5 text-xs font-medium transition-colors ${
                 isSubscribed(activeForm)
                   ? 'bg-primary-soft text-primary-text'
                   : 'bg-fill-button text-foreground fm-hover-fill'
               }`}
               title={isSubscribed(activeForm) ? t('subscribed') : t('subscribe')}
+              aria-label={isSubscribed(activeForm) ? t('subscribed') : t('subscribe')}
             >
               {isSubscribed(activeForm) ? (
                 <BellRing className="h-3.5 w-3.5" />
@@ -370,7 +401,9 @@ function FormsWorkspacePage() {
             <button
               type="button"
               onClick={() => setShareTarget(activeForm)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+              className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1.5 rounded-lg bg-fill-button sm:px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+              title={t('actionShare')}
+              aria-label={t('actionShare')}
             >
               <Share2 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{t('actionShare')}</span>
@@ -380,7 +413,9 @@ function FormsWorkspacePage() {
               <button
                 type="button"
                 onClick={() => void handleStatusChange(activeForm, 'published')}
-                className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary-soft px-2.5 text-xs font-medium text-primary-text"
+                className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1 rounded-lg bg-primary-soft sm:px-2.5 text-xs font-medium text-primary-text"
+                title={t('actionPublish')}
+                aria-label={t('actionPublish')}
               >
                 <PlayCircle className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{t('actionPublish')}</span>
@@ -389,7 +424,9 @@ function FormsWorkspacePage() {
               <button
                 type="button"
                 onClick={() => void handleStatusChange(activeForm, 'paused')}
-                className="inline-flex h-8 items-center gap-1 rounded-lg bg-warning-soft px-2.5 text-xs font-medium text-warning-text"
+                className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1 rounded-lg bg-warning-soft sm:px-2.5 text-xs font-medium text-warning-text"
+                title={t('actionPause')}
+                aria-label={t('actionPause')}
               >
                 <PauseCircle className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{t('actionPause')}</span>
@@ -401,10 +438,18 @@ function FormsWorkspacePage() {
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSaveForm()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-white fm-hover-primary disabled:opacity-50"
+                className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1.5 rounded-lg bg-brand sm:px-3 text-xs font-medium text-white fm-hover-primary disabled:opacity-50"
+                title={saving ? t('saving') : t('save')}
+                aria-label={saving ? t('saving') : t('save')}
               >
-                <Save className="h-3.5 w-3.5" />
-                {saving ? t('saving') : t('save')}
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden sm:inline">
+                  {saving ? t('saving') : t('save')}
+                </span>
               </button>
             ) : null}
           </div>
