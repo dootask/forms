@@ -15,7 +15,11 @@ import {
 } from '#/lib/handlers/public'
 import { exportResponsesCsv } from '#/lib/repo/forms'
 import type { FormField } from '#/lib/types'
-import { isFieldVisible, validateSubmissionAnswers } from '#/lib/validation'
+import {
+  isFieldVisible,
+  makeOtherOptionValue,
+  validateSubmissionAnswers,
+} from '#/lib/validation'
 
 describe('Forms core logic', () => {
   beforeEach(() => {
@@ -380,5 +384,110 @@ describe('Forms core logic', () => {
     expect(normalizeLocale('zh-CN')).toBe('zh')
     expect(normalizeLocale('en-US')).toBe('en')
     expect(normalizeLocale('fr-FR')).toBe('en')
+  })
+
+  it('validates all 7 new field types, allowOther, section skip, and consent required', () => {
+    const fields: Array<FormField> = [
+      { id: 'sec1', type: 'section', title: '分节标题', required: true },
+      {
+        id: 'rad',
+        type: 'radio',
+        title: '来源渠道',
+        required: true,
+        options: ['朋友推荐', '搜索引擎'],
+        allowOther: true,
+      },
+      {
+        id: 'chk',
+        type: 'checkbox',
+        title: '偏好',
+        required: true,
+        options: ['A', 'B'],
+        allowOther: true,
+      },
+      { id: 'dt', type: 'datetime', title: '发生时间', required: true },
+      { id: 'link', type: 'url', title: '复现网址', required: true },
+      {
+        id: 'img',
+        type: 'image',
+        title: '截图',
+        required: true,
+        maxFiles: 2,
+      },
+      {
+        id: 'att',
+        type: 'file',
+        title: '日志附件',
+        required: true,
+        maxFiles: 2,
+      },
+      { id: 'sig', type: 'signature', title: '签名', required: true },
+      {
+        id: 'agree',
+        type: 'consent',
+        title: '须知',
+        consentText: '我已阅读并同意',
+        required: true,
+      },
+    ]
+
+    // Invalid inputs for each new field type (section should NEVER error even with required: true)
+    const bad = validateSubmissionAnswers(fields, {
+      rad: makeOtherOptionValue('   '), // empty other text
+      chk: ['A', makeOtherOptionValue('')],
+      dt: 'not-a-datetime',
+      link: 'ftp://invalid.example.com',
+      img: [],
+      att: 'not-an-array',
+      sig: 'invalid-signature',
+      agree: false,
+    })
+    expect(bad.valid).toBe(false)
+    expect(bad.errors.sec1).toBeUndefined()
+    expect(Object.keys(bad.errors).sort()).toEqual([
+      'agree',
+      'att',
+      'chk',
+      'dt',
+      'img',
+      'link',
+      'rad',
+      'sig',
+    ])
+
+    // Valid inputs for all 7 new field types + allowOther
+    const good = validateSubmissionAnswers(fields, {
+      rad: makeOtherOptionValue('线下大会'),
+      chk: ['A', makeOtherOptionValue('自定义偏好')],
+      dt: '2026-12-21T14:30',
+      link: 'https://www.dootask.com/docs',
+      img: [
+        {
+          id: 'upl_0123456789abcdef0123',
+          name: 'shot.png',
+          size: 1024,
+          mimeType: 'image/png',
+          url: '/apps/forms/api/uploads/upl_0123456789abcdef0123',
+          kind: 'image',
+        },
+      ],
+      att: [
+        {
+          id: 'upl_abcdef0123456789abcd',
+          name: 'report.pdf',
+          size: 2048,
+          mimeType: 'application/pdf',
+          url: '/apps/forms/api/uploads/upl_abcdef0123456789abcd',
+          kind: 'file',
+        },
+      ],
+      sig: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      agree: true,
+    })
+    expect(good.valid).toBe(true)
+    expect(good.sanitizedAnswers.sec1).toBeUndefined()
+    expect(good.sanitizedAnswers.rad).toBe('__other__:线下大会')
+    expect(good.sanitizedAnswers.chk).toEqual(['A', '__other__:自定义偏好'])
+    expect(good.sanitizedAnswers.agree).toBe(true)
   })
 })

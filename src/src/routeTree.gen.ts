@@ -14,9 +14,13 @@ import { Route as ApiFormsRouteImport } from './routes/api/forms'
 import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiTemplatesRouteImport } from './routes/api/templates'
+import { Route as ApiUploadsRouteImport } from './routes/api/uploads'
 import { Route as FTokenRouteImport } from './routes/f.$token'
+import { Route as ApiDownloadsTokenRouteImport } from './routes/api/downloads.$token'
+import { Route as ApiDownloadsSignRouteImport } from './routes/api/downloads.sign'
 import { Route as ApiFormsIdRouteImport } from './routes/api/forms.$id'
 import { Route as ApiPublicTokenRouteImport } from './routes/api/public.$token'
+import { Route as ApiUploadsIdRouteImport } from './routes/api/uploads.$id'
 import { Route as ApiUsersResolveRouteImport } from './routes/api/users.resolve'
 import { Route as ApiFormsIdDuplicateRouteImport } from './routes/api/forms.$id.duplicate'
 import { Route as ApiFormsIdExportRouteImport } from './routes/api/forms.$id.export'
@@ -26,6 +30,7 @@ import { Route as ApiFormsIdStatusRouteImport } from './routes/api/forms.$id.sta
 import { Route as ApiFormsIdSubscriptionRouteImport } from './routes/api/forms.$id.subscription'
 import { Route as ApiFormsIdTestNotifyRouteImport } from './routes/api/forms.$id.test-notify'
 import { Route as ApiPublicTokenSubmitRouteImport } from './routes/api/public.$token.submit'
+import { Route as ApiPublicTokenUploadRouteImport } from './routes/api/public.$token.upload'
 import { Route as ApiFormsIdResponsesResponseIdRouteImport } from './routes/api/forms.$id.responses.$responseId'
 import { Route as ApiFormsIdResponsesResponseIdTaskRouteImport } from './routes/api/forms.$id.responses.$responseId.task'
 
@@ -54,9 +59,24 @@ const ApiTemplatesRoute = ApiTemplatesRouteImport.update({
   path: '/api/templates',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiUploadsRoute = ApiUploadsRouteImport.update({
+  id: '/api/uploads',
+  path: '/api/uploads',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FTokenRoute = FTokenRouteImport.update({
   id: '/f/$token',
   path: '/f/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDownloadsTokenRoute = ApiDownloadsTokenRouteImport.update({
+  id: '/api/downloads/$token',
+  path: '/api/downloads/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDownloadsSignRoute = ApiDownloadsSignRouteImport.update({
+  id: '/api/downloads/sign',
+  path: '/api/downloads/sign',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiFormsIdRoute = ApiFormsIdRouteImport.update({
@@ -68,6 +88,11 @@ const ApiPublicTokenRoute = ApiPublicTokenRouteImport.update({
   id: '/api/public/$token',
   path: '/api/public/$token',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ApiUploadsIdRoute = ApiUploadsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiUploadsRoute,
 } as any)
 const ApiUsersResolveRoute = ApiUsersResolveRouteImport.update({
   id: '/api/users/resolve',
@@ -114,6 +139,11 @@ const ApiPublicTokenSubmitRoute = ApiPublicTokenSubmitRouteImport.update({
   path: '/submit',
   getParentRoute: () => ApiPublicTokenRoute,
 } as any)
+const ApiPublicTokenUploadRoute = ApiPublicTokenUploadRouteImport.update({
+  id: '/upload',
+  path: '/upload',
+  getParentRoute: () => ApiPublicTokenRoute,
+} as any)
 const ApiFormsIdResponsesResponseIdRoute =
   ApiFormsIdResponsesResponseIdRouteImport.update({
     id: '/$responseId',
@@ -133,9 +163,13 @@ export interface FileRoutesByFullPath {
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRoute
   '/api/templates': typeof ApiTemplatesRoute
+  '/api/uploads': typeof ApiUploadsRouteWithChildren
   '/f/$token': typeof FTokenRoute
+  '/api/downloads/$token': typeof ApiDownloadsTokenRoute
+  '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/forms/$id': typeof ApiFormsIdRouteWithChildren
   '/api/public/$token': typeof ApiPublicTokenRouteWithChildren
+  '/api/uploads/$id': typeof ApiUploadsIdRoute
   '/api/users/resolve': typeof ApiUsersResolveRoute
   '/api/forms/$id/duplicate': typeof ApiFormsIdDuplicateRoute
   '/api/forms/$id/export': typeof ApiFormsIdExportRoute
@@ -145,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/api/forms/$id/subscription': typeof ApiFormsIdSubscriptionRoute
   '/api/forms/$id/test-notify': typeof ApiFormsIdTestNotifyRoute
   '/api/public/$token/submit': typeof ApiPublicTokenSubmitRoute
+  '/api/public/$token/upload': typeof ApiPublicTokenUploadRoute
   '/api/forms/$id/responses/$responseId': typeof ApiFormsIdResponsesResponseIdRouteWithChildren
   '/api/forms/$id/responses/$responseId/task': typeof ApiFormsIdResponsesResponseIdTaskRoute
 }
@@ -154,9 +189,13 @@ export interface FileRoutesByTo {
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRoute
   '/api/templates': typeof ApiTemplatesRoute
+  '/api/uploads': typeof ApiUploadsRouteWithChildren
   '/f/$token': typeof FTokenRoute
+  '/api/downloads/$token': typeof ApiDownloadsTokenRoute
+  '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/forms/$id': typeof ApiFormsIdRouteWithChildren
   '/api/public/$token': typeof ApiPublicTokenRouteWithChildren
+  '/api/uploads/$id': typeof ApiUploadsIdRoute
   '/api/users/resolve': typeof ApiUsersResolveRoute
   '/api/forms/$id/duplicate': typeof ApiFormsIdDuplicateRoute
   '/api/forms/$id/export': typeof ApiFormsIdExportRoute
@@ -166,6 +205,7 @@ export interface FileRoutesByTo {
   '/api/forms/$id/subscription': typeof ApiFormsIdSubscriptionRoute
   '/api/forms/$id/test-notify': typeof ApiFormsIdTestNotifyRoute
   '/api/public/$token/submit': typeof ApiPublicTokenSubmitRoute
+  '/api/public/$token/upload': typeof ApiPublicTokenUploadRoute
   '/api/forms/$id/responses/$responseId': typeof ApiFormsIdResponsesResponseIdRouteWithChildren
   '/api/forms/$id/responses/$responseId/task': typeof ApiFormsIdResponsesResponseIdTaskRoute
 }
@@ -176,9 +216,13 @@ export interface FileRoutesById {
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRoute
   '/api/templates': typeof ApiTemplatesRoute
+  '/api/uploads': typeof ApiUploadsRouteWithChildren
   '/f/$token': typeof FTokenRoute
+  '/api/downloads/$token': typeof ApiDownloadsTokenRoute
+  '/api/downloads/sign': typeof ApiDownloadsSignRoute
   '/api/forms/$id': typeof ApiFormsIdRouteWithChildren
   '/api/public/$token': typeof ApiPublicTokenRouteWithChildren
+  '/api/uploads/$id': typeof ApiUploadsIdRoute
   '/api/users/resolve': typeof ApiUsersResolveRoute
   '/api/forms/$id/duplicate': typeof ApiFormsIdDuplicateRoute
   '/api/forms/$id/export': typeof ApiFormsIdExportRoute
@@ -188,6 +232,7 @@ export interface FileRoutesById {
   '/api/forms/$id/subscription': typeof ApiFormsIdSubscriptionRoute
   '/api/forms/$id/test-notify': typeof ApiFormsIdTestNotifyRoute
   '/api/public/$token/submit': typeof ApiPublicTokenSubmitRoute
+  '/api/public/$token/upload': typeof ApiPublicTokenUploadRoute
   '/api/forms/$id/responses/$responseId': typeof ApiFormsIdResponsesResponseIdRouteWithChildren
   '/api/forms/$id/responses/$responseId/task': typeof ApiFormsIdResponsesResponseIdTaskRoute
 }
@@ -199,9 +244,13 @@ export interface FileRouteTypes {
     | '/api/me'
     | '/api/projects'
     | '/api/templates'
+    | '/api/uploads'
     | '/f/$token'
+    | '/api/downloads/$token'
+    | '/api/downloads/sign'
     | '/api/forms/$id'
     | '/api/public/$token'
+    | '/api/uploads/$id'
     | '/api/users/resolve'
     | '/api/forms/$id/duplicate'
     | '/api/forms/$id/export'
@@ -211,6 +260,7 @@ export interface FileRouteTypes {
     | '/api/forms/$id/subscription'
     | '/api/forms/$id/test-notify'
     | '/api/public/$token/submit'
+    | '/api/public/$token/upload'
     | '/api/forms/$id/responses/$responseId'
     | '/api/forms/$id/responses/$responseId/task'
   fileRoutesByTo: FileRoutesByTo
@@ -220,9 +270,13 @@ export interface FileRouteTypes {
     | '/api/me'
     | '/api/projects'
     | '/api/templates'
+    | '/api/uploads'
     | '/f/$token'
+    | '/api/downloads/$token'
+    | '/api/downloads/sign'
     | '/api/forms/$id'
     | '/api/public/$token'
+    | '/api/uploads/$id'
     | '/api/users/resolve'
     | '/api/forms/$id/duplicate'
     | '/api/forms/$id/export'
@@ -232,6 +286,7 @@ export interface FileRouteTypes {
     | '/api/forms/$id/subscription'
     | '/api/forms/$id/test-notify'
     | '/api/public/$token/submit'
+    | '/api/public/$token/upload'
     | '/api/forms/$id/responses/$responseId'
     | '/api/forms/$id/responses/$responseId/task'
   id:
@@ -241,9 +296,13 @@ export interface FileRouteTypes {
     | '/api/me'
     | '/api/projects'
     | '/api/templates'
+    | '/api/uploads'
     | '/f/$token'
+    | '/api/downloads/$token'
+    | '/api/downloads/sign'
     | '/api/forms/$id'
     | '/api/public/$token'
+    | '/api/uploads/$id'
     | '/api/users/resolve'
     | '/api/forms/$id/duplicate'
     | '/api/forms/$id/export'
@@ -253,6 +312,7 @@ export interface FileRouteTypes {
     | '/api/forms/$id/subscription'
     | '/api/forms/$id/test-notify'
     | '/api/public/$token/submit'
+    | '/api/public/$token/upload'
     | '/api/forms/$id/responses/$responseId'
     | '/api/forms/$id/responses/$responseId/task'
   fileRoutesById: FileRoutesById
@@ -263,7 +323,10 @@ export interface RootRouteChildren {
   ApiMeRoute: typeof ApiMeRoute
   ApiProjectsRoute: typeof ApiProjectsRoute
   ApiTemplatesRoute: typeof ApiTemplatesRoute
+  ApiUploadsRoute: typeof ApiUploadsRouteWithChildren
   FTokenRoute: typeof FTokenRoute
+  ApiDownloadsTokenRoute: typeof ApiDownloadsTokenRoute
+  ApiDownloadsSignRoute: typeof ApiDownloadsSignRoute
   ApiPublicTokenRoute: typeof ApiPublicTokenRouteWithChildren
   ApiUsersResolveRoute: typeof ApiUsersResolveRoute
 }
@@ -305,11 +368,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTemplatesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/uploads': {
+      id: '/api/uploads'
+      path: '/api/uploads'
+      fullPath: '/api/uploads'
+      preLoaderRoute: typeof ApiUploadsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/f/$token': {
       id: '/f/$token'
       path: '/f/$token'
       fullPath: '/f/$token'
       preLoaderRoute: typeof FTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/downloads/$token': {
+      id: '/api/downloads/$token'
+      path: '/api/downloads/$token'
+      fullPath: '/api/downloads/$token'
+      preLoaderRoute: typeof ApiDownloadsTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/downloads/sign': {
+      id: '/api/downloads/sign'
+      path: '/api/downloads/sign'
+      fullPath: '/api/downloads/sign'
+      preLoaderRoute: typeof ApiDownloadsSignRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/forms/$id': {
@@ -325,6 +409,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/public/$token'
       preLoaderRoute: typeof ApiPublicTokenRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/uploads/$id': {
+      id: '/api/uploads/$id'
+      path: '/$id'
+      fullPath: '/api/uploads/$id'
+      preLoaderRoute: typeof ApiUploadsIdRouteImport
+      parentRoute: typeof ApiUploadsRoute
     }
     '/api/users/resolve': {
       id: '/api/users/resolve'
@@ -387,6 +478,13 @@ declare module '@tanstack/react-router' {
       path: '/submit'
       fullPath: '/api/public/$token/submit'
       preLoaderRoute: typeof ApiPublicTokenSubmitRouteImport
+      parentRoute: typeof ApiPublicTokenRoute
+    }
+    '/api/public/$token/upload': {
+      id: '/api/public/$token/upload'
+      path: '/upload'
+      fullPath: '/api/public/$token/upload'
+      preLoaderRoute: typeof ApiPublicTokenUploadRouteImport
       parentRoute: typeof ApiPublicTokenRoute
     }
     '/api/forms/$id/responses/$responseId': {
@@ -469,12 +567,26 @@ const ApiFormsRouteWithChildren = ApiFormsRoute._addFileChildren(
   ApiFormsRouteChildren,
 )
 
+interface ApiUploadsRouteChildren {
+  ApiUploadsIdRoute: typeof ApiUploadsIdRoute
+}
+
+const ApiUploadsRouteChildren: ApiUploadsRouteChildren = {
+  ApiUploadsIdRoute: ApiUploadsIdRoute,
+}
+
+const ApiUploadsRouteWithChildren = ApiUploadsRoute._addFileChildren(
+  ApiUploadsRouteChildren,
+)
+
 interface ApiPublicTokenRouteChildren {
   ApiPublicTokenSubmitRoute: typeof ApiPublicTokenSubmitRoute
+  ApiPublicTokenUploadRoute: typeof ApiPublicTokenUploadRoute
 }
 
 const ApiPublicTokenRouteChildren: ApiPublicTokenRouteChildren = {
   ApiPublicTokenSubmitRoute: ApiPublicTokenSubmitRoute,
+  ApiPublicTokenUploadRoute: ApiPublicTokenUploadRoute,
 }
 
 const ApiPublicTokenRouteWithChildren = ApiPublicTokenRoute._addFileChildren(
@@ -487,7 +599,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMeRoute: ApiMeRoute,
   ApiProjectsRoute: ApiProjectsRoute,
   ApiTemplatesRoute: ApiTemplatesRoute,
+  ApiUploadsRoute: ApiUploadsRouteWithChildren,
   FTokenRoute: FTokenRoute,
+  ApiDownloadsTokenRoute: ApiDownloadsTokenRoute,
+  ApiDownloadsSignRoute: ApiDownloadsSignRoute,
   ApiPublicTokenRoute: ApiPublicTokenRouteWithChildren,
   ApiUsersResolveRoute: ApiUsersResolveRoute,
 }

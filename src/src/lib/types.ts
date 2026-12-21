@@ -11,8 +11,24 @@ export type FieldType =
   | 'number'
   | 'rating'
   | 'date'
+  | 'datetime'
   | 'email'
   | 'phone'
+  | 'url'
+  | 'image'
+  | 'file'
+  | 'signature'
+  | 'section'
+  | 'consent'
+
+export interface UploadedFileRef {
+  id: string
+  name: string
+  size: number
+  mimeType: string
+  url: string
+  kind: 'image' | 'file'
+}
 
 export interface FieldCondition {
   fieldId: string
@@ -28,7 +44,12 @@ export interface FormField {
   placeholder?: string
   required: boolean
   options?: Array<string>
+  allowOther?: boolean
   ratingMax?: 5 | 10
+  maxFiles?: number
+  maxFileSizeMb?: number
+  allowedExtensions?: Array<string>
+  consentText?: string
   condition?: FieldCondition | null
 }
 
@@ -104,12 +125,15 @@ export interface FieldStatDTO {
   type: FieldType
   answeredCount: number
   options?: Array<OptionStat>
+  otherTexts?: Array<string>
   average?: number
   min?: number
   max?: number
   ratingMax?: number
   ratingDistribution?: Array<{ score: number; count: number }>
   recentValues?: Array<string>
+  agreedCount?: number
+  disagreedCount?: number
 }
 
 export interface FormStatsDTO {

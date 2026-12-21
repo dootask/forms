@@ -10,6 +10,7 @@ import type {
   FormStatus,
   FormTemplate,
   PublicFormDTO,
+  UploadedFileRef,
   UserLite,
 } from '#/lib/types'
 
@@ -242,4 +243,75 @@ export const formsApi = {
     }
     return data as { response: FormResponseDTO; successMessage: string }
   },
+
+  uploadAuthFile: async (
+    file: File,
+    kind: 'image' | 'file',
+    meta?: { formId?: string; fieldId?: string; maxSizeMb?: number },
+  ): Promise<UploadedFileRef> => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('kind', kind)
+    if (meta?.formId) fd.append('formId', meta.formId)
+    if (meta?.fieldId) fd.append('fieldId', meta.fieldId)
+    if (meta?.maxSizeMb) fd.append('maxSizeMb', String(meta.maxSizeMb))
+    const headers: Record<string, string> = {}
+    const token = await getAppTokenSafe()
+    if (token) headers.Authorization = `Bearer ${token}`
+    const res = await fetch(`${BASE}/uploads`, {
+      method: 'POST',
+      headers,
+      body: fd,
+    })
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    if (!res.ok) {
+      throw new ApiError(
+        String(data.error || `Upload failed (${res.status})`),
+        res.status,
+      )
+    }
+    return data.file as UploadedFileRef
+  },
+
+  uploadPublicFile: async (
+    shareToken: string,
+    file: File,
+    fieldId: string,
+    options?: { password?: string; attachAuthIfHosted?: boolean },
+  ): Promise<UploadedFileRef> => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('fieldId', fieldId)
+    const headers: Record<string, string> = {}
+    if (options?.password) headers['X-Form-Password'] = options.password
+    if (options?.attachAuthIfHosted) {
+      const token = await getAppTokenSafe()
+      if (token) headers.Authorization = `Bearer ${token}`
+    }
+    const res = await fetch(
+      `${BASE}/public/${encodeURIComponent(shareToken)}/upload`,
+      {
+        method: 'POST',
+        headers,
+        body: fd,
+      },
+    )
+    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    if (!res.ok) {
+      throw new ApiError(
+        String(data.error || `Upload failed (${res.status})`),
+        res.status,
+      )
+    }
+    return data.file as UploadedFileRef
+  },
+
+  signDownload: (fileId: string) =>
+    apiFetch<{ downloadUrl: string; filename: string; expiresIn: number }>(
+      '/downloads/sign',
+      {
+        method: 'POST',
+        body: JSON.stringify({ fileId }),
+      },
+    ),
 }

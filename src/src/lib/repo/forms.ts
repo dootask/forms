@@ -10,7 +10,12 @@ import type {
   FormStatus,
   PublicFormDTO,
 } from '#/lib/types'
-import { normalizeSettings } from '#/lib/validation'
+import {
+  extractOtherOptionText,
+  formatOptionDisplay,
+  isOtherOptionValue,
+  normalizeSettings,
+} from '#/lib/validation'
 
 interface FormRow {
   id: string
@@ -491,67 +496,119 @@ export function getFormStats(formId: string, trendDays = 7): FormStatsDTO | null
     parsedAnswers.push(safeParseJson<Record<string, unknown>>(r.answers_json, {}))
   }
 
-  const fieldStats: Array<FieldStatDTO> = form.fields.map((field) => {
-    const vals = parsedAnswers
-      .map((a) => a[field.id])
-      .filter((v) => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0))
+  const fieldStats: Array<FieldStatDTO> = form.fields
+    .filter((field) => field.type !== 'section')
+    .map((field) => {
+      const vals = parsedAnswers
+        .map((a) => a[field.id])
+        .filter(
+          (v) =>
+            v !== undefined &&
+            v !== null &&
+            v !== '' &&
+            !(Array.isArray(v) && v.length === 0),
+        )
 
-    const base: FieldStatDTO = {
-      fieldId: field.id,
-      title: field.title,
-      type: field.type,
-      answeredCount: vals.length,
-    }
-
-    if (field.type === 'radio' || field.type === 'select' || field.type === 'checkbox') {
-      const counts = new Map<string, number>()
-      for (const opt of field.options ?? []) {
-        counts.set(opt, 0)
+      const base: FieldStatDTO = {
+        fieldId: field.id,
+        title: field.title,
+        type: field.type,
+        answeredCount: vals.length,
       }
-      for (const v of vals) {
-        if (Array.isArray(v)) {
-          for (const item of v) {
-            const key = String(item)
-            counts.set(key, (counts.get(key) ?? 0) + 1)
+
+      if (field.type === 'radio' || field.type === 'select' || field.type === 'checkbox') {
+        const counts = new Map<string, number>()
+        for (const opt of field.options ?? []) {
+          counts.set(opt, 0)
+        }
+        const otherTexts: Array<string> = []
+        if (field.allowOther) {
+          counts.set('其他', 0)
+        }
+
+        for (const v of vals) {
+          const items = Array.isArray(v) ? v : [v]
+          for (const item of items) {
+            const str = String(item)
+            if (isOtherOptionValue(str)) {
+              counts.set('其他', (counts.get('其他') ?? 0) + 1)
+              const txt = extractOtherOptionText(str).trim()
+              if (txt) otherTexts.push(txt)
+            } else {
+              counts.set(str, (counts.get(str) ?? 0) + 1)
+            }
           }
-        } else {
-          const key = String(v)
-          counts.set(key, (counts.get(key) ?? 0) + 1)
         }
-      }
-      const denom = Math.max(1, vals.length)
-      base.options = Array.from(counts.entries()).map(([option, count]) => ({
-        option,
-        count,
-        percentage: Math.round((count / denom) * 100),
-      }))
-    } else if (field.type === 'rating' || field.type === 'number') {
-      const nums = vals.map(Number).filter((n) => Number.isFinite(n))
-      if (nums.length > 0) {
-        const sum = nums.reduce((a, b) => a + b, 0)
-        base.average = Math.round((sum / nums.length) * 100) / 100
-        base.min = Math.min(...nums)
-        base.max = Math.max(...nums)
-      }
-      if (field.type === 'rating') {
-        const maxScore = field.ratingMax === 10 ? 10 : 5
-        base.ratingMax = maxScore
-        const dist = new Map<number, number>()
-        for (let s = 1; s <= maxScore; s++) dist.set(s, 0)
-        for (const n of nums) {
-          if (dist.has(n)) dist.set(n, (dist.get(n) ?? 0) + 1)
-        }
-        base.ratingDistribution = Array.from(dist.entries()).map(([score, count]) => ({
-          score,
+        const denom = Math.max(1, vals.length)
+        base.options = Array.from(counts.entries()).map(([option, count]) => ({
+          option,
           count,
+          percentage: Math.round((count / denom) * 100),
         }))
+        if (otherTexts.length > 0) {
+          base.otherTexts = otherTexts.slice(0, 10)
+        }
+      } else if (field.type === 'consent') {
+        let agreed = 0
+        let disagreed = 0
+        for (const v of vals) {
+          if (v === true || v === 'true' || v === 1) agreed += 1
+          else disagreed += 1
+        }
+        base.agreedCount = agreed
+        base.disagreedCount = disagreed
+        const denom = Math.max(1, vals.length)
+        base.options = [
+          { option: '已同意', count: agreed, percentage: Math.round((agreed / denom) * 100) },
+          { option: '未勾选', count: disagreed, percentage: Math.round((disagreed / denom) * 100) },
+        ]
+      } else if (field.type === 'rating' || field.type === 'number') {
+        const nums = vals.map(Number).filter((n) => Number.isFinite(n))
+        if (nums.length > 0) {
+          const sum = nums.reduce((a, b) => a + b, 0)
+          base.average = Math.round((sum / nums.length) * 100) / 100
+          base.min = Math.min(...nums)
+          base.max = Math.max(...nums)
+        }
+        if (field.type === 'rating') {
+          const maxScore = field.ratingMax === 10 ? 10 : 5
+          base.ratingMax = maxScore
+          const dist = new Map<number, number>()
+          for (let s = 1; s <= maxScore; s++) dist.set(s, 0)
+          for (const n of nums) {
+            if (dist.has(n)) dist.set(n, (dist.get(n) ?? 0) + 1)
+          }
+          base.ratingDistribution = Array.from(dist.entries()).map(([score, count]) => ({
+            score,
+            count,
+          }))
+        }
+      } else if (field.type === 'image' || field.type === 'file') {
+        base.recentValues = vals.slice(0, 5).map((v) => {
+          if (Array.isArray(v)) {
+            const names = v
+              .map((item) =>
+                item && typeof item === 'object' && 'name' in item
+                  ? String((item as { name: string }).name)
+                  : '',
+              )
+              .filter(Boolean)
+            return names.length > 0
+              ? names.join('、')
+              : `${v.length} 个${field.type === 'image' ? '图片' : '文件'}`
+          }
+          return String(v)
+        })
+      } else if (field.type === 'signature') {
+        base.recentValues = vals.length > 0 ? [`已收集 ${vals.length} 份手写签名`] : []
+      } else if (field.type === 'datetime') {
+        base.recentValues = vals.slice(0, 5).map((v) => String(v).replace('T', ' '))
+      } else {
+        base.recentValues = vals.slice(0, 5).map((v) => String(v))
       }
-    } else {
-      base.recentValues = vals.slice(0, 5).map((v) => String(v))
-    }
 
-    return base
-  })
+      return base
+    })
 
   return {
     formId: form.id,
@@ -580,6 +637,35 @@ function escapeCsvCell(value: unknown): string {
   return str
 }
 
+function formatCsvAnswer(field: FormField, value: unknown): string {
+  if (value === null || value === undefined || value === '') return ''
+  if (field.type === 'consent') {
+    return value === true || value === 'true' || value === 1 ? '已同意' : '未勾选'
+  }
+  if (field.type === 'signature') {
+    return '已签名'
+  }
+  if (field.type === 'datetime') {
+    return String(value).replace('T', ' ')
+  }
+  if (field.type === 'image' || field.type === 'file') {
+    if (Array.isArray(value)) {
+      return value
+        .map((item) =>
+          item && typeof item === 'object' && 'name' in item
+            ? String((item as { name: string }).name)
+            : String(item),
+        )
+        .join('; ')
+    }
+    return String(value)
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => formatOptionDisplay(String(item))).join('; ')
+  }
+  return formatOptionDisplay(String(value))
+}
+
 export function exportResponsesCsv(formId: string): { filename: string; csv: string } | null {
   const form = getFormById(formId)
   if (!form) return null
@@ -591,12 +677,14 @@ export function exportResponsesCsv(formId: string): { filename: string; csv: str
     )
     .all(formId) as Array<ResponseRow>
 
+  const answerFields = form.fields.filter((f) => f.type !== 'section')
+
   const headers = [
     '回复ID',
     '提交时间',
     '提交人',
     '关联任务ID',
-    ...form.fields.map((f) => f.title),
+    ...answerFields.map((f) => f.title),
   ]
 
   const lines = [headers.map(escapeCsvCell).join(',')]
@@ -607,7 +695,7 @@ export function exportResponsesCsv(formId: string): { filename: string; csv: str
       r.submitted_at,
       r.is_anonymous ? '匿名成员' : r.submitter_name,
       r.linked_task_id ?? '',
-      ...form.fields.map((f) => answers[f.id]),
+      ...answerFields.map((f) => formatCsvAnswer(f, answers[f.id])),
     ]
     lines.push(rowCells.map(escapeCsvCell).join(','))
   }

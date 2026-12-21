@@ -411,7 +411,24 @@ components:
           type: string
         type:
           type: string
-          enum: [text, textarea, radio, checkbox, select, number, rating, date, email, phone]
+          enum:
+            - text
+            - textarea
+            - radio
+            - checkbox
+            - select
+            - number
+            - rating
+            - date
+            - datetime
+            - email
+            - phone
+            - url
+            - image
+            - file
+            - signature
+            - section
+            - consent
         title:
           type: string
         description:
@@ -424,9 +441,25 @@ components:
           type: array
           items:
             type: string
+        allowOther:
+          type: boolean
+          description: 单选/多选是否允许「其他（请填写）」补充项
         ratingMax:
           type: integer
           enum: [5, 10]
+        maxFiles:
+          type: integer
+          description: 图片/文件上传最大数量
+        maxFileSizeMb:
+          type: integer
+          description: 单文件大小上限（MB）
+        allowedExtensions:
+          type: array
+          items:
+            type: string
+        consentText:
+          type: string
+          description: 条款同意题的勾选声明文案
         condition:
           type: object
           nullable: true

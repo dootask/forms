@@ -231,6 +231,12 @@ function PublicFormFillPage() {
               fields={form.fields}
               answers={answers}
               errors={fieldErrors}
+              onUploadFile={(field, file) =>
+                formsApi.uploadPublicFile(token, file, field.id, {
+                  password: password || undefined,
+                  attachAuthIfHosted: form.accessMode === 'internal',
+                })
+              }
               onChange={(fid, val) => {
                 setAnswers((prev) => ({ ...prev, [fid]: val }))
                 if (fieldErrors[fid]) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import {
   Archive,
+  ArchiveRestore,
   ArrowLeft,
   BarChart3,
   Bell,
@@ -20,12 +21,12 @@ import {
   Settings2,
   Share2,
   Shield,
-  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { FormDesigner } from '#/components/FormDesigner'
 import { FormResponsesView } from '#/components/FormResponsesView'
 import { ShareModal } from '#/components/ShareModal'
+import { TemplatesModal } from '#/components/TemplatesModal'
 import { formsApi } from '#/lib/api'
 import { useBackLayer } from '#/lib/back-intercept'
 import { confirmAction, showToast, useDooTask } from '#/lib/dootask'
@@ -75,7 +76,6 @@ function FormsWorkspacePage() {
   const [shareTarget, setShareTarget] = useState<FormDTO | null>(null)
 
   useBackLayer(Boolean(activeForm), () => setActiveForm(null), { escape: false })
-  useBackLayer(showTemplates, () => setShowTemplates(false))
 
   const loadForms = useCallback(async () => {
     setLoading(true)
@@ -199,6 +199,35 @@ function FormsWorkspacePage() {
   }
 
   const handleStatusChange = async (form: FormDTO, status: FormStatus) => {
+    const confirmConfig: Record<
+      FormStatus,
+      { title: string; content: string; okType: 'primary' | 'warning' | 'danger' }
+    > = {
+      published: {
+        title: form.status === 'paused' ? t('actionResume') : t('actionPublish'),
+        content: t('confirmPublishForm', { title: form.title }),
+        okType: 'primary',
+      },
+      paused: {
+        title: t('actionPause'),
+        content: t('confirmPauseForm', { title: form.title }),
+        okType: 'warning',
+      },
+      archived: {
+        title: t('actionArchive'),
+        content: t('confirmArchiveForm', { title: form.title }),
+        okType: 'warning',
+      },
+      draft: {
+        title: t('actionUnarchive'),
+        content: t('confirmUnarchiveForm', { title: form.title }),
+        okType: 'primary',
+      },
+    }
+    const cfg = confirmConfig[status]
+    const ok = await confirmAction(cfg)
+    if (!ok) return
+
     try {
       const res = await formsApi.updateStatus(form.id, status)
       setForms((prev) => prev.map((f) => (f.id === res.form.id ? res.form : f)))
@@ -211,6 +240,12 @@ function FormsWorkspacePage() {
   }
 
   const handleDuplicate = async (form: FormDTO) => {
+    const ok = await confirmAction({
+      title: t('actionDuplicate'),
+      content: t('confirmDuplicateForm', { title: form.title }),
+      okType: 'primary',
+    })
+    if (!ok) return
     try {
       const res = await formsApi.duplicateForm(form.id)
       setForms((prev) => [res.form, ...prev])
@@ -426,7 +461,8 @@ function FormsWorkspacePage() {
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-white fm-hover-primary"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span>{t('newBlankForm')}</span>
+            <span className="sm:hidden">{t('newBlankFormShort')}</span>
+            <span className="hidden sm:inline">{t('newBlankForm')}</span>
           </button>
         </div>
       </header>
@@ -465,59 +501,6 @@ function FormsWorkspacePage() {
             />
           </div>
         </div>
-
-        {/* 内置模板快捷面板 */}
-        {showTemplates ? (
-          <section className="rounded-2xl bg-block p-4 md:p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-1.5 text-sm font-semibold">
-                  <Sparkles className="h-4 w-4 text-primary-text" />
-                  <span>{t('templatesTitle')}</span>
-                </div>
-                <p className="mt-0.5 text-xs text-text-2">
-                  {t('templatesSubtitle')}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowTemplates(false)}
-                className="text-xs text-text-2 px-2 py-1 rounded-lg fm-hover-fill"
-              >
-                收起
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {templates.map((tpl) => (
-                <div
-                  key={tpl.key}
-                  className="flex flex-col justify-between rounded-xl bg-block-2 p-4 space-y-3"
-                >
-                  <div>
-                    <div className="text-sm font-semibold text-foreground">
-                      {locale === 'en' ? tpl.title.en : tpl.title.zh}
-                    </div>
-                    <p className="mt-1 text-xs text-text-2 line-clamp-3 leading-relaxed">
-                      {locale === 'en' ? tpl.description.en : tpl.description.zh}
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-separator">
-                    <span className="text-[11px] text-text-3">
-                      {tpl.fields.length} {t('statsFields')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCreateFromTemplate(tpl)}
-                      className="rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-text"
-                    >
-                      {t('useTemplate')}
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
 
         {/* 表单卡片网格 */}
         {loading ? (
@@ -687,7 +670,16 @@ function FormsWorkspacePage() {
                           >
                             <Archive className="h-3.5 w-3.5" />
                           </button>
-                        ) : null}
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleStatusChange(form, 'draft')}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-primary-text fm-hover-fill"
+                            title={t('actionUnarchive')}
+                          >
+                            <ArchiveRestore className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => void handleDelete(form)}
@@ -705,6 +697,13 @@ function FormsWorkspacePage() {
           </div>
         )}
       </main>
+
+      <TemplatesModal
+        open={showTemplates}
+        templates={templates}
+        onClose={() => setShowTemplates(false)}
+        onSelect={(tpl) => void handleCreateFromTemplate(tpl)}
+      />
 
       <ShareModal
         form={shareTarget}

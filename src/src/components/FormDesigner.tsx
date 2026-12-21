@@ -5,16 +5,23 @@ import {
   ArrowUp,
   BellRing,
   Calendar,
+  CalendarClock,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
   Copy,
   Eye,
+  FileCheck2,
   GitBranch,
   Hash,
+  Heading2,
+  Image as ImageIcon,
+  Link2,
   ListChecks,
   Mail,
   Monitor,
+  Paperclip,
+  PenTool,
   Phone,
   Plus,
   Send,
@@ -65,8 +72,15 @@ const FIELD_PALETTE: Array<{
   { type: 'number', labelKey: 'fieldNumber', icon: Hash },
   { type: 'rating', labelKey: 'fieldRating', icon: Star },
   { type: 'date', labelKey: 'fieldDate', icon: Calendar },
+  { type: 'datetime', labelKey: 'fieldDatetime', icon: CalendarClock },
   { type: 'email', labelKey: 'fieldEmail', icon: Mail },
   { type: 'phone', labelKey: 'fieldPhone', icon: Phone },
+  { type: 'url', labelKey: 'fieldUrl', icon: Link2 },
+  { type: 'image', labelKey: 'fieldImage', icon: ImageIcon },
+  { type: 'file', labelKey: 'fieldFile', icon: Paperclip },
+  { type: 'signature', labelKey: 'fieldSignature', icon: PenTool },
+  { type: 'consent', labelKey: 'fieldConsent', icon: FileCheck2 },
+  { type: 'section', labelKey: 'fieldSection', icon: Heading2 },
 ]
 
 function makeFieldId(): string {
@@ -128,7 +142,12 @@ export function FormDesigner({
         type === 'radio' || type === 'checkbox' || type === 'select'
           ? ['选项 1', '选项 2']
           : undefined,
+      allowOther: type === 'radio' || type === 'checkbox' ? false : undefined,
       ratingMax: type === 'rating' ? 5 : undefined,
+      maxFiles: type === 'image' ? 5 : type === 'file' ? 3 : undefined,
+      maxFileSizeMb: type === 'image' ? 10 : type === 'file' ? 20 : undefined,
+      consentText:
+        type === 'consent' ? '我已阅读并同意相关条款与说明' : undefined,
       condition: null,
     }
     onFieldsChange([...fields, field])
@@ -529,6 +548,13 @@ export function FormDesigner({
             description={description}
             fields={fields}
             answers={previewAnswers}
+            onUploadFile={(field, file) =>
+              formsApi.uploadAuthFile(
+                file,
+                field.type === 'image' ? 'image' : 'file',
+                { formId, fieldId: field.id, maxSizeMb: field.maxFileSizeMb },
+              )
+            }
             onChange={(fid, v) =>
               setPreviewAnswers((prev) => ({ ...prev, [fid]: v }))
             }
@@ -701,7 +727,8 @@ export function FormDesigner({
                 field.type === 'textarea' ||
                 field.type === 'number' ||
                 field.type === 'email' ||
-                field.type === 'phone' ? (
+                field.type === 'phone' ||
+                field.type === 'url' ? (
                   <input
                     type="text"
                     className="fm-input text-xs"
@@ -711,6 +738,98 @@ export function FormDesigner({
                       updateField(idx, { placeholder: e.target.value })
                     }
                   />
+                ) : null}
+
+                {field.type === 'section' ? (
+                  <div className="rounded-xl bg-block-2 px-3 py-2 text-xs text-text-2">
+                    {t('sectionHint')}
+                  </div>
+                ) : null}
+
+                {field.type === 'consent' ? (
+                  <div className="space-y-1">
+                    <label className="text-xs text-text-2">
+                      {t('consentTextLabel')}
+                    </label>
+                    <input
+                      type="text"
+                      className="fm-input text-xs"
+                      placeholder={t('consentTextPlaceholder')}
+                      value={field.consentText ?? ''}
+                      onChange={(e) =>
+                        updateField(idx, { consentText: e.target.value })
+                      }
+                    />
+                  </div>
+                ) : null}
+
+                {field.type === 'image' || field.type === 'file' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl bg-block-2 p-3">
+                    <div className="space-y-1">
+                      <label className="text-xs text-text-2">
+                        {t('maxFilesLabel')} (1–{field.type === 'image' ? 9 : 10})
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={field.type === 'image' ? 9 : 10}
+                        className="fm-input h-8 text-xs"
+                        value={field.maxFiles ?? (field.type === 'image' ? 5 : 3)}
+                        onChange={(e) => {
+                          const cap = field.type === 'image' ? 9 : 10
+                          const n = Math.min(
+                            cap,
+                            Math.max(1, Number.parseInt(e.target.value, 10) || 1),
+                          )
+                          updateField(idx, { maxFiles: n })
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs text-text-2">
+                        {t('maxFileSizeLabel')}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={field.type === 'image' ? 20 : 50}
+                        className="fm-input h-8 text-xs"
+                        value={
+                          field.maxFileSizeMb ?? (field.type === 'image' ? 10 : 20)
+                        }
+                        onChange={(e) => {
+                          const cap = field.type === 'image' ? 20 : 50
+                          const n = Math.min(
+                            cap,
+                            Math.max(1, Number.parseInt(e.target.value, 10) || 1),
+                          )
+                          updateField(idx, { maxFileSizeMb: n })
+                        }}
+                      />
+                    </div>
+                    {field.type === 'file' ? (
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="text-xs text-text-2">
+                          {t('allowedExtLabel')}
+                        </label>
+                        <input
+                          type="text"
+                          className="fm-input h-8 text-xs"
+                          placeholder="pdf, docx, xlsx, zip"
+                          value={(field.allowedExtensions ?? []).join(', ')}
+                          onChange={(e) => {
+                            const exts = e.target.value
+                              .split(',')
+                              .map((s) => s.trim().replace(/^\./, '').toLowerCase())
+                              .filter(Boolean)
+                            updateField(idx, {
+                              allowedExtensions: exts.length > 0 ? exts : undefined,
+                            })
+                          }}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
 
                 {field.type === 'radio' ||
@@ -744,21 +863,40 @@ export function FormDesigner({
                         </button>
                       </div>
                     ))}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateField(idx, {
-                          options: [
-                            ...(field.options ?? []),
-                            `选项 ${(field.options?.length ?? 0) + 1}`,
-                          ],
-                        })
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg bg-fill-button px-2.5 py-1.5 text-xs font-medium text-foreground fm-hover-fill"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      {t('addOption')}
-                    </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateField(idx, {
+                            options: [
+                              ...(field.options ?? []),
+                              `选项 ${(field.options?.length ?? 0) + 1}`,
+                            ],
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-fill-button px-2.5 py-1.5 text-xs font-medium text-foreground fm-hover-fill"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        {t('addOption')}
+                      </button>
+
+                      {field.type === 'radio' || field.type === 'checkbox' ? (
+                        <label className="inline-flex items-center gap-2 text-xs text-text-2 cursor-pointer">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(field.allowOther)}
+                            onClick={() =>
+                              updateField(idx, {
+                                allowOther: !field.allowOther,
+                              })
+                            }
+                            className="fm-switch"
+                          />
+                          <span>{t('allowOtherLabel')}</span>
+                        </label>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
 
@@ -782,39 +920,41 @@ export function FormDesigner({
                   </div>
                 ) : null}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-separator">
-                  <div className="flex items-center gap-3">
-                    <label className="inline-flex items-center gap-2 text-xs text-text-2 cursor-pointer">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={field.required}
-                        onClick={() =>
-                          updateField(idx, { required: !field.required })
-                        }
-                        className="fm-switch"
-                      />
-                      <span>{t('required')}</span>
-                    </label>
+                {field.type !== 'section' ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-separator">
+                    <div className="flex items-center gap-3">
+                      <label className="inline-flex items-center gap-2 text-xs text-text-2 cursor-pointer">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={field.required}
+                          onClick={() =>
+                            updateField(idx, { required: !field.required })
+                          }
+                          className="fm-switch"
+                        />
+                        <span>{t('required')}</span>
+                      </label>
 
-                    {precedingFields.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedConditionId(
-                            condOpen && !field.condition?.fieldId
-                              ? null
-                              : field.id,
-                          )
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg bg-fill px-2.5 py-1 text-xs text-text-2 fm-hover-fill"
-                      >
-                        <GitBranch className="h-3.5 w-3.5" />
-                        {t('conditionLogic')}
-                      </button>
-                    ) : null}
+                      {precedingFields.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedConditionId(
+                              condOpen && !field.condition?.fieldId
+                                ? null
+                                : field.id,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-fill px-2.5 py-1 text-xs text-text-2 fm-hover-fill"
+                        >
+                          <GitBranch className="h-3.5 w-3.5" />
+                          {t('conditionLogic')}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
+                ) : null}
 
                 {condOpen && precedingFields.length > 0 ? (
                   <div className="rounded-xl bg-block-2 p-3 space-y-2">

@@ -9,8 +9,8 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
       en: 'Team Event Registration',
     },
     description: {
-      zh: '快速收集成员参与意向、交通与饮食偏好，适合团建、培训与内部沙龙。',
-      en: 'Collect attendance, transportation, and dietary preferences for team events and workshops.',
+      zh: '收集成员参与意向、饮食偏好、活动须知确认与本人手写签名，适合团建、培训与内部沙龙。',
+      en: 'Collect attendance, dietary preferences, safety agreement, and handwritten signature for team events.',
     },
     defaultAccessMode: 'internal',
     defaultAnonymous: false,
@@ -19,6 +19,13 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
       en: 'Registration confirmed! Details will be shared in DooTask before the event.',
     },
     fields: [
+      {
+        id: 'f_sec_info',
+        type: 'section',
+        title: '一、基础报名信息',
+        description: '请准确填写以下信息，便于行政组统一安排车辆、保险与餐饮。',
+        required: false,
+      },
       {
         id: 'f_name',
         type: 'text',
@@ -46,6 +53,7 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
         title: '餐饮偏好（可多选）',
         required: false,
         options: ['常规餐', '素食', '清真', '不吃辣', '海鲜过敏'],
+        allowOther: true,
         condition: {
           fieldId: 'f_attend',
           operator: 'not_equals',
@@ -65,10 +73,23 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
         },
       },
       {
-        id: 'f_note',
-        type: 'textarea',
-        title: '其他备注或期望',
-        placeholder: '如需要携带家属、拼车需求等',
+        id: 'f_sec_confirm',
+        type: 'section',
+        title: '二、安全须知与签字确认',
+        description: '户外活动请遵守领队安排，确认报名即知悉活动日程与注意事项。',
+        required: false,
+      },
+      {
+        id: 'f_consent',
+        type: 'consent',
+        title: '活动安全须知确认',
+        consentText: '我已阅读并同意本次团队活动日程及安全注意事项',
+        required: true,
+      },
+      {
+        id: 'f_sign',
+        type: 'signature',
+        title: '本人手写签名确认',
         required: false,
       },
     ],
@@ -81,7 +102,7 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
       en: 'Customer Satisfaction Survey',
     },
     description: {
-      zh: '对外公开问卷，收集客户整体评分、核心亮点与改进建议，自动生成统计图表。',
+      zh: '对外公开问卷，收集客户整体评分、核心亮点（支持补充其他）与改进建议，自动生成统计图表。',
       en: 'Public survey to measure customer satisfaction, top features, and improvement ideas.',
     },
     defaultAccessMode: 'public',
@@ -105,6 +126,7 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
         title: '您主要使用我们的哪项服务？',
         required: true,
         options: ['项目与任务协作', '即时通讯与会议', '审批与人事应用', '定制插件与集成'],
+        allowOther: true,
       },
       {
         id: 'f_highlights',
@@ -112,6 +134,7 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
         title: '以下哪些方面让您比较满意？（可多选）',
         required: false,
         options: ['界面简洁易用', '响应速度快', '移动端体验好', '技术支持及时', '性价比高'],
+        allowOther: true,
       },
       {
         id: 'f_recommend',
@@ -149,8 +172,8 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
       en: 'Feature & Bug Intake',
     },
     description: {
-      zh: '统一收集产品需求、线上故障与客户工单，支持在回复详情中一键转为 DooTask 任务。',
-      en: 'Collect bug reports and feature requests, and convert any submission into a DooTask task in one click.',
+      zh: '统一收集产品需求与线上故障，内置截图上传、日志附件、复现链接与发生时间，支持一键转为 DooTask 任务。',
+      en: 'Collect bug reports and feature requests with screenshots, logs, repro URL, and timestamp.',
     },
     defaultAccessMode: 'public',
     defaultAnonymous: false,
@@ -165,6 +188,7 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
         title: '提报类型',
         required: true,
         options: ['线上故障 / Bug', '新功能需求', '体验优化建议'],
+        allowOther: true,
       },
       {
         id: 'f_title',
@@ -181,6 +205,19 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
         options: ['P0 阻断业务', 'P1 高优先级', 'P2 常规排期', 'P3 低优先级'],
       },
       {
+        id: 'f_occurred_at',
+        type: 'datetime',
+        title: '问题发生时间',
+        required: false,
+      },
+      {
+        id: 'f_url',
+        type: 'url',
+        title: '复现页面网址（选填）',
+        placeholder: 'https://...',
+        required: false,
+      },
+      {
         id: 'f_repro',
         type: 'textarea',
         title: '复现步骤 / 详细描述',
@@ -188,10 +225,20 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
         required: true,
       },
       {
-        id: 'f_date',
-        type: 'date',
-        title: '期望解决日期',
+        id: 'f_screenshots',
+        type: 'image',
+        title: '问题截图（最多 5 张）',
         required: false,
+        maxFiles: 5,
+        maxFileSizeMb: 10,
+      },
+      {
+        id: 'f_logs',
+        type: 'file',
+        title: '相关日志或附件（选填）',
+        required: false,
+        maxFiles: 3,
+        maxFileSizeMb: 20,
       },
       {
         id: 'f_contact',
@@ -225,7 +272,8 @@ export const BUILTIN_TEMPLATES: Array<FormTemplate> = [
         type: 'radio',
         title: '建议归属主题',
         required: true,
-        options: ['团队协作流程', '办公环境与福利', '工具与效率', '管理与文化', '其他'],
+        options: ['团队协作流程', '办公环境与福利', '工具与效率', '管理与文化'],
+        allowOther: true,
       },
       {
         id: 'f_mood',

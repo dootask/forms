@@ -5,30 +5,32 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  FileText,
+  ListPlus,
   Search,
-  Send,
   Star,
   Trash2,
-  Users,
   X,
 } from 'lucide-react'
 import { formsApi } from '#/lib/api'
 import { useBackLayer } from '#/lib/back-intercept'
 import {
   confirmAction,
-  openDooTaskTask,
-  pickDooTaskUsers,
+  downloadDooTaskFile,
+  openDooTaskAddTask,
+  previewDooTaskImages,
   showToast,
 } from '#/lib/dootask'
 import { holdDrawerCapsule } from '#/lib/host-layout'
 import { useLocale } from '#/lib/i18n'
 import type {
-  DooTaskProjectLite,
   FormDTO,
+  FormField,
   FormResponseDTO,
   FormStatsDTO,
-  UserLite,
+  UploadedFileRef,
 } from '#/lib/types'
+import { formatOptionDisplay } from '#/lib/validation'
 
 interface FormResponsesViewProps {
   form: FormDTO
@@ -42,10 +44,43 @@ function formatDateTime(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function formatAnswerValue(val: unknown): string {
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function formatAnswerText(field: FormField | undefined, val: unknown): string {
   if (val === undefined || val === null || val === '') return '—'
-  if (Array.isArray(val)) return val.join('、')
-  return String(val)
+  if (field?.type === 'consent') {
+    return val === true || val === 'true' || val === 1 ? '已同意' : '未勾选'
+  }
+  if (field?.type === 'signature') {
+    return '已签名'
+  }
+  if (field?.type === 'datetime') {
+    return String(val).replace('T', ' ')
+  }
+  if (field?.type === 'image' || field?.type === 'file') {
+    if (Array.isArray(val)) {
+      const files = val as Array<UploadedFileRef>
+      if (files.length === 0) return '—'
+      return files.map((f) => f.name).join('、')
+    }
+    return String(val)
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => formatOptionDisplay(String(item))).join('、')
+  }
+  return formatOptionDisplay(String(val))
 }
 
 export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
@@ -56,20 +91,13 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
   const [total, setTotal] = useState(0)
   const [loadingResp, setLoadingResp] = useState(false)
   const [selected, setSelected] = useState<FormResponseDTO | null>(null)
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
 
   const [trendDays, setTrendDays] = useState<7 | 14>(7)
   const [stats, setStats] = useState<FormStatsDTO | null>(null)
   const [loadingStats, setLoadingStats] = useState(false)
 
-  // 转任务状态
-  const [projects, setProjects] = useState<Array<DooTaskProjectLite>>([])
-  const [projectsLoading, setProjectsLoading] = useState(false)
-  const [projectsError, setProjectsError] = useState<string | null>(null)
-  const [projectId, setProjectId] = useState<number>(0)
-  const [taskTitle, setTaskTitle] = useState('')
-  const [assignees, setAssignees] = useState<Array<UserLite>>([])
-  const [creatingTask, setCreatingTask] = useState(false)
-
+  useBackLayer(Boolean(lightboxUrl), () => setLightboxUrl(null))
   useBackLayer(Boolean(selected), () => setSelected(null))
 
   useEffect(() => {
@@ -114,33 +142,6 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
     }
   }, [mode, loadResponses, loadStats])
 
-  const loadProjects = useCallback(async () => {
-    setProjectsLoading(true)
-    setProjectsError(null)
-    try {
-      const res = await formsApi.listProjects()
-      setProjects(res.items)
-      if (res.items.length > 0) {
-        setProjectId((prev) => (prev > 0 ? prev : res.items[0].id))
-      }
-    } catch (err) {
-      setProjectsError(
-        err instanceof Error ? err.message : t('projectsLoadFailed'),
-      )
-    } finally {
-      setProjectsLoading(false)
-    }
-  }, [t])
-
-  const openDetail = async (resp: FormResponseDTO) => {
-    setSelected(resp)
-    setTaskTitle(`[${form.title}] ${resp.submitterName} 的提交`)
-    setAssignees([])
-    if (projects.length === 0) {
-      void loadProjects()
-    }
-  }
-
   const handleDeleteResponse = async (resp: FormResponseDTO) => {
     const ok = await confirmAction({
       title: t('actionDelete'),
@@ -166,36 +167,52 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
     }
   }
 
-  const handlePickAssignees = async () => {
-    const picked = await pickDooTaskUsers({
-      selected: assignees.map((u) => u.userid),
-      projectId: projectId || undefined,
-      max: 5,
+  /** 弹出 DooTask 原生新建任务弹窗并自动预填标题与结构化问答内容 */
+  const handleOpenNativeAddTask = async (resp: FormResponseDTO) => {
+    const answerFields = form.fields.filter((f) => f.type !== 'section')
+    const firstTextField = answerFields.find(
+      (f) =>
+        (f.type === 'text' || f.type === 'textarea' || f.type === 'radio') &&
+        resp.answers[f.id],
+    )
+    const firstSummary = firstTextField
+      ? formatAnswerText(firstTextField, resp.answers[firstTextField.id]).slice(0, 40)
+      : ''
+    const name = firstSummary
+      ? `[${form.title}] ${resp.submitterName} - ${firstSummary}`
+      : `[${form.title}] ${resp.submitterName}`
+
+    const qaRows = answerFields.map((f) => {
+      const text = formatAnswerText(f, resp.answers[f.id])
+      return `<p><strong>${escapeHtml(f.title)}：</strong>${escapeHtml(text)}</p>`
     })
-    if (picked) setAssignees(picked)
+    const content = [
+      `<p><strong>来源表单：</strong>${escapeHtml(form.title)}</p>`,
+      `<p><strong>提交人：</strong>${escapeHtml(resp.submitterName)}</p>`,
+      `<p><strong>提交时间：</strong>${escapeHtml(formatDateTime(resp.submittedAt))}</p>`,
+      `<hr/>`,
+      ...qaRows,
+    ].join('')
+
+    const result = await openDooTaskAddTask({ name, content })
+    if (result === 'unsupported') {
+      await showToast('info', t('convertToTaskStandaloneHint'))
+    }
   }
 
-  const handleCreateTask = async () => {
-    if (!selected || !projectId) {
-      await showToast('warning', t('selectProject'))
-      return
+  const handlePreviewImage = async (urls: Array<string>, index: number) => {
+    const handled = await previewDooTaskImages(urls, index)
+    if (!handled) {
+      setLightboxUrl(urls[index] ?? urls[0] ?? null)
     }
-    setCreatingTask(true)
+  }
+
+  const handleDownloadAttachment = async (file: UploadedFileRef) => {
     try {
-      const res = await formsApi.convertResponseToTask(form.id, selected.id, {
-        projectId,
-        title: taskTitle.trim() || undefined,
-        ownerIds: assignees.map((u) => u.userid),
-      })
-      setSelected(res.response)
-      setResponses((prev) =>
-        prev.map((r) => (r.id === res.response.id ? res.response : r)),
-      )
-      await showToast('success', t('taskCreatedSuccess'))
+      const signed = await formsApi.signDownload(file.id)
+      await downloadDooTaskFile(signed.downloadUrl, signed.filename)
     } catch (err) {
-      await showToast('error', err instanceof Error ? err.message : '创建任务失败')
-    } finally {
-      setCreatingTask(false)
+      await showToast('error', err instanceof Error ? err.message : '下载失败')
     }
   }
 
@@ -213,7 +230,6 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
 
     return (
       <div className="space-y-4">
-        {/* KPI 卡片 */}
         <div className="grid grid-cols-3 gap-3">
           <div className="rounded-2xl bg-block p-4 md:p-5">
             <div className="text-xs text-text-2">{t('statsTotal')}</div>
@@ -235,7 +251,6 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
           </div>
         </div>
 
-        {/* 提交趋势图 */}
         <div className="rounded-2xl bg-block p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
@@ -289,7 +304,6 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
           </div>
         </div>
 
-        {/* 各题分布统计 */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {stats.fields.map((fs, idx) => (
             <div key={fs.fieldId} className="rounded-2xl bg-block p-5 space-y-3">
@@ -325,6 +339,23 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
                       </div>
                     </div>
                   ))}
+                  {fs.otherTexts && fs.otherTexts.length > 0 ? (
+                    <div className="pt-2 border-t border-separator space-y-1">
+                      <div className="text-[11px] font-medium text-text-2">
+                        「{t('otherOption')}」具体填写：
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {fs.otherTexts.map((txt, i) => (
+                          <span
+                            key={i}
+                            className="rounded-lg bg-fill px-2 py-0.5 text-xs text-foreground"
+                          >
+                            {txt}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -416,7 +447,8 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
   }
 
   // 回复列表视图
-  const previewFields = form.fields.slice(0, 3)
+  const answerFields = form.fields.filter((f) => f.type !== 'section')
+  const previewFields = answerFields.slice(0, 3)
   const totalPages = Math.max(1, Math.ceil(total / 20))
 
   return (
@@ -455,7 +487,6 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
         </div>
       ) : (
         <>
-          {/* 桌面端表格 */}
           <div className="hidden md:block overflow-x-auto rounded-2xl bg-block">
             <table className="w-full text-left text-sm">
               <thead>
@@ -467,7 +498,6 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
                       {f.title}
                     </th>
                   ))}
-                  <th className="px-4 py-3 font-medium">{t('linkedTask')}</th>
                   <th className="px-4 py-3 font-medium text-right" />
                 </tr>
               </thead>
@@ -475,7 +505,7 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
                 {responses.map((resp) => (
                   <tr
                     key={resp.id}
-                    onClick={() => void openDetail(resp)}
+                    onClick={() => setSelected(resp)}
                     className="border-b border-separator last:border-0 cursor-pointer fm-hover-fill"
                   >
                     <td className="px-4 py-3 font-medium whitespace-nowrap">
@@ -489,26 +519,9 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
                         key={f.id}
                         className="px-4 py-3 text-xs text-foreground max-w-[200px] truncate"
                       >
-                        {formatAnswerValue(resp.answers[f.id])}
+                        {formatAnswerText(f, resp.answers[f.id])}
                       </td>
                     ))}
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {resp.linkedTaskId ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void openDooTaskTask(resp.linkedTaskId!)
-                          }}
-                          className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary-text"
-                        >
-                          #{resp.linkedTaskId}
-                          <ExternalLink className="h-3 w-3" />
-                        </button>
-                      ) : (
-                        <span className="text-xs text-text-3">—</span>
-                      )}
-                    </td>
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
@@ -528,12 +541,11 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
             </table>
           </div>
 
-          {/* 窄屏卡片列表 (< 768px) */}
           <div className="space-y-2.5 md:hidden">
             {responses.map((resp) => (
               <div
                 key={resp.id}
-                onClick={() => void openDetail(resp)}
+                onClick={() => setSelected(resp)}
                 className="rounded-2xl bg-block p-4 space-y-2 cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -547,19 +559,11 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
                     <div key={f.id} className="truncate">
                       <span className="text-text-3">{f.title}：</span>
                       <span className="text-foreground">
-                        {formatAnswerValue(resp.answers[f.id])}
+                        {formatAnswerText(f, resp.answers[f.id])}
                       </span>
                     </div>
                   ))}
                 </div>
-                {resp.linkedTaskId ? (
-                  <div className="pt-1">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs text-primary-text">
-                      <CheckCircle2 className="h-3 w-3" />
-                      Task #{resp.linkedTaskId}
-                    </span>
-                  </div>
-                ) : null}
               </div>
             ))}
           </div>
@@ -590,7 +594,7 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
         </>
       )}
 
-      {/* 回复详情与一键转任务抽屉 */}
+      {/* 回复详情抽屉 */}
       {selected ? (
         <div
           className="fixed inset-0 z-50 flex justify-end bg-mask"
@@ -620,123 +624,140 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-4 fm-safe-bottom">
-              {/* 题目答案 */}
-              <div className="space-y-3">
-                {form.fields.map((f, idx) => (
-                  <div key={f.id} className="rounded-xl bg-block-2 p-3.5 space-y-1">
+            <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-3">
+              {answerFields.map((f, idx) => {
+                const rawVal = selected.answers[f.id]
+                return (
+                  <div key={f.id} className="rounded-xl bg-block-2 p-3.5 space-y-1.5">
                     <div className="text-xs text-text-2">
                       {idx + 1}. {f.title}
                     </div>
-                    <div className="text-sm text-foreground whitespace-pre-wrap break-words">
-                      {formatAnswerValue(selected.answers[f.id])}
-                    </div>
-                  </div>
-                ))}
-              </div>
 
-              {/* 一键转 DooTask 任务 */}
-              <div className="rounded-2xl bg-block-2 p-4 space-y-3 border border-separator">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-foreground">
-                    {t('convertToTask')}
-                  </span>
-                  {selected.linkedTaskId ? (
-                    <button
-                      type="button"
-                      onClick={() => void openDooTaskTask(selected.linkedTaskId!)}
-                      className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-text"
-                    >
-                      {t('openLinkedTask')} (#{selected.linkedTaskId})
-                      <ExternalLink className="h-3 w-3" />
-                    </button>
-                  ) : null}
-                </div>
-
-                {!selected.linkedTaskId ? (
-                  <div className="space-y-2.5">
-                    <div className="space-y-1">
-                      <label className="text-xs text-text-2">
-                        {t('selectProject')}
-                      </label>
-                      {projectsError ? (
-                        <div className="flex items-center justify-between gap-2 rounded-xl bg-danger-soft px-3 py-2 text-xs text-danger-text">
-                          <span className="truncate">
-                            {t('projectsLoadFailed')}: {projectsError}
-                          </span>
+                    {f.type === 'image' && Array.isArray(rawVal) && rawVal.length > 0 ? (
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        {(rawVal as Array<UploadedFileRef>).map((img, i) => (
                           <button
+                            key={img.id}
                             type="button"
-                            onClick={() => void loadProjects()}
-                            className="shrink-0 rounded-lg bg-block px-2.5 py-1 text-xs font-medium text-foreground"
+                            onClick={() =>
+                              void handlePreviewImage(
+                                (rawVal as Array<UploadedFileRef>).map((x) => x.url),
+                                i,
+                              )
+                            }
+                            className="aspect-square overflow-hidden rounded-lg bg-fill"
                           >
-                            {t('retry')}
+                            <img
+                              src={img.url}
+                              alt={img.name}
+                              className="h-full w-full object-cover"
+                            />
                           </button>
-                        </div>
-                      ) : (
-                        <select
-                          className="fm-input"
-                          disabled={projectsLoading}
-                          value={projectId}
-                          onChange={(e) => setProjectId(Number(e.target.value))}
-                        >
-                          {projectsLoading ? (
-                            <option value={0}>{t('loading')}</option>
-                          ) : projects.length === 0 ? (
-                            <option value={0}>暂无可用项目</option>
-                          ) : (
-                            projects.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))
-                          )}
-                        </select>
-                      )}
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-xs text-text-2">
-                        {t('taskTitleLabel')}
-                      </label>
-                      <input
-                        type="text"
-                        className="fm-input"
-                        value={taskTitle}
-                        onChange={(e) => setTaskTitle(e.target.value)}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-xs text-text-2">
-                        {t('taskAssigneesLabel')}:{' '}
-                        {assignees.length > 0
-                          ? assignees.map((u) => u.nickname).join('、')
-                          : '默认当前用户'}
+                        ))}
                       </div>
-                      <button
-                        type="button"
-                        onClick={handlePickAssignees}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+                    ) : f.type === 'file' && Array.isArray(rawVal) && rawVal.length > 0 ? (
+                      <div className="space-y-1.5 pt-1">
+                        {(rawVal as Array<UploadedFileRef>).map((file) => (
+                          <div
+                            key={file.id}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-block px-3 py-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="h-4 w-4 text-primary-text shrink-0" />
+                              <span className="truncate font-medium">
+                                {file.name}
+                              </span>
+                              <span className="text-text-3 shrink-0">
+                                {formatBytes(file.size)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadAttachment(file)}
+                              className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary-soft px-2.5 text-xs font-medium text-primary-text shrink-0"
+                            >
+                              <Download className="h-3 w-3" />
+                              {t('downloadFile')}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : f.type === 'signature' && typeof rawVal === 'string' && rawVal ? (
+                      <div className="pt-1">
+                        <img
+                          src={rawVal}
+                          alt="Signature"
+                          className="max-h-36 rounded-lg border border-separator bg-white p-1"
+                        />
+                      </div>
+                    ) : f.type === 'url' && typeof rawVal === 'string' && rawVal ? (
+                      <a
+                        href={rawVal}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-sm text-link underline break-all"
                       >
-                        <Users className="h-3.5 w-3.5" />
-                        {t('pickUsers')}
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={creatingTask || !projectId}
-                      onClick={handleCreateTask}
-                      className="w-full inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-brand text-sm font-medium text-white fm-hover-primary disabled:opacity-50"
-                    >
-                      <Send className="h-4 w-4" />
-                      {creatingTask ? t('creatingTask') : t('createTaskBtn')}
-                    </button>
+                        {rawVal}
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                      </a>
+                    ) : f.type === 'consent' ? (
+                      <div className="inline-flex items-center gap-1 text-xs font-medium">
+                        {rawVal === true ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-primary-text">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {t('agreedLabel')}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-fill px-2.5 py-0.5 text-text-3">
+                            {t('notAgreedLabel')}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-sm text-foreground whitespace-pre-wrap break-words">
+                        {formatAnswerText(f, rawVal)}
+                      </div>
+                    )}
                   </div>
-                ) : null}
-              </div>
+                )
+              })}
+            </div>
+
+            {/* 底部固定操作栏：调用 DooTask 原生 addTask 弹窗 */}
+            <div className="border-t border-separator bg-surface px-4 py-3 fm-safe-bottom">
+              <button
+                type="button"
+                onClick={() => void handleOpenNativeAddTask(selected)}
+                className="w-full inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+              >
+                <ListPlus className="h-4 w-4" />
+                {t('convertToTaskNative')}
+              </button>
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {/* 独立环境内置图片灯箱预览 */}
+      {lightboxUrl ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 right-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white"
+            aria-label="Close preview"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Preview"
+            className="max-h-[85dvh] max-w-[92vw] rounded-xl object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
         </div>
       ) : null}
     </div>

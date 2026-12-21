@@ -288,6 +288,69 @@ export async function openDooTaskTask(taskId: number): Promise<void> {
   await showToast('info', `Task #${taskId}`)
 }
 
+export async function openDooTaskAddTask(params: {
+  name: string
+  content: string
+}): Promise<'opened' | 'unsupported'> {
+  const tools = await getHostedTools()
+  if (!tools) return 'unsupported'
+  try {
+    await tools.addTask({
+      name: params.name,
+      content: params.content,
+    })
+    return 'opened'
+  } catch {
+    return 'unsupported'
+  }
+}
+
+export async function previewDooTaskImages(
+  urls: Array<string>,
+  index = 0,
+): Promise<boolean> {
+  const tools = await getHostedTools()
+  if (!tools) return false
+  try {
+    const absUrls = urls.map((u) =>
+      u.startsWith('http://') || u.startsWith('https://') || u.startsWith('data:')
+        ? u
+        : `${window.location.origin}${u}`,
+    )
+    await tools.previewImage(absUrls, index)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function downloadDooTaskFile(
+  url: string,
+  filename?: string,
+): Promise<void> {
+  const absUrl =
+    url.startsWith('http://') || url.startsWith('https://')
+      ? url
+      : `${window.location.origin}${url}`
+  const tools = await getHostedTools()
+  if (tools) {
+    try {
+      await tools.download(absUrl)
+      return
+    } catch {
+      // fallback
+    }
+  }
+  const a = document.createElement('a')
+  a.href = absUrl
+  if (filename) a.download = filename
+  a.target = '_blank'
+  a.rel = 'noopener noreferrer'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
 export async function copyToClipboard(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
