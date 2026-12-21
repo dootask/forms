@@ -4,11 +4,12 @@ import {
   Archive,
   ArrowLeft,
   BarChart3,
+  Bell,
+  BellRing,
   ClipboardList,
   Copy,
   FileEdit,
   Globe,
-  Languages,
   LayoutTemplate,
   Lock,
   PauseCircle,
@@ -51,9 +52,11 @@ const STATUS_BADGE: Record<FormStatus, { cls: string; labelKey: string }> = {
 }
 
 function FormsWorkspacePage() {
-  const { status: hostStatus } = useDooTask()
-  const { locale, setLocale, t } = useLocale()
+  const { status: hostStatus, hostUser } = useDooTask()
+  const { locale, t } = useLocale()
 
+  const [currentUserId, setCurrentUserId] = useState<number | null>(null)
+  const [botReady, setBotReady] = useState(false)
   const [forms, setForms] = useState<Array<FormDTO>>([])
   const [templates, setTemplates] = useState<Array<FormTemplate>>([])
   const [loading, setLoading] = useState(true)
@@ -77,12 +80,17 @@ function FormsWorkspacePage() {
   const loadForms = useCallback(async () => {
     setLoading(true)
     try {
-      const [listRes, tplRes] = await Promise.all([
+      const [meRes, listRes, tplRes] = await Promise.all([
+        formsApi.getMe().catch(() => null),
         formsApi.listForms({ status: statusFilter, keyword }),
         templates.length === 0
           ? formsApi.listTemplates()
           : Promise.resolve({ items: templates }),
       ])
+      if (meRes) {
+        setCurrentUserId(meRes.user.userid)
+        setBotReady(Boolean(meRes.botReady))
+      }
       setForms(listRes.items)
       if (templates.length === 0) setTemplates(tplRes.items)
     } catch (err) {
@@ -91,6 +99,32 @@ function FormsWorkspacePage() {
       setLoading(false)
     }
   }, [statusFilter, keyword, templates])
+
+  const effectiveUserId = currentUserId ?? hostUser?.userid ?? null
+
+  const isSubscribed = (form: FormDTO): boolean => {
+    if (!effectiveUserId) return false
+    return (form.settings.notifyUserIds ?? []).includes(effectiveUserId)
+  }
+
+  const handleToggleSubscription = async (form: FormDTO) => {
+    try {
+      const res = await formsApi.toggleSubscription(form.id)
+      setForms((prev) => prev.map((f) => (f.id === res.form.id ? res.form : f)))
+      if (activeForm?.id === res.form.id) {
+        setActiveForm(res.form)
+        setDraftSettings((prev) =>
+          prev ? { ...prev, notifyUserIds: res.notifyUserIds } : prev,
+        )
+      }
+      await showToast(
+        'success',
+        res.subscribed ? t('subscribedToast') : t('unsubscribedToast'),
+      )
+    } catch (err) {
+      await showToast('error', err instanceof Error ? err.message : '操作失败')
+    }
+  }
 
   useEffect(() => {
     if (hostStatus === 'loading') return
@@ -232,6 +266,26 @@ function FormsWorkspacePage() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={() => void handleToggleSubscription(activeForm)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                isSubscribed(activeForm)
+                  ? 'bg-primary-soft text-primary-text'
+                  : 'bg-fill-button text-foreground fm-hover-fill'
+              }`}
+              title={isSubscribed(activeForm) ? t('subscribed') : t('subscribe')}
+            >
+              {isSubscribed(activeForm) ? (
+                <BellRing className="h-3.5 w-3.5" />
+              ) : (
+                <Bell className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {isSubscribed(activeForm) ? t('subscribed') : t('subscribe')}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShareTarget(activeForm)}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill"
             >
@@ -308,6 +362,9 @@ function FormsWorkspacePage() {
         <main className="flex-1 p-4 md:p-6 max-w-6xl w-full mx-auto fm-safe-bottom">
           {activeTab === 'design' || activeTab === 'settings' ? (
             <FormDesigner
+              formId={activeForm.id}
+              botReady={botReady}
+              onBotReadyChange={setBotReady}
               title={draftTitle}
               description={draftDesc}
               fields={draftFields}
@@ -354,16 +411,6 @@ function FormsWorkspacePage() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setLocale(locale === 'zh' ? 'en' : 'zh')}
-            className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-text-2 fm-hover-fill"
-            title="Switch Language"
-          >
-            <Languages className="h-3.5 w-3.5" />
-            <span>{locale === 'zh' ? 'EN' : '中'}</span>
-          </button>
-
           <button
             type="button"
             onClick={() => setShowTemplates((v) => !v)}
@@ -583,6 +630,24 @@ function FormsWorkspacePage() {
                       >
                         <Share2 className="h-3.5 w-3.5" />
                         {t('actionShare')}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleSubscription(form)}
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                          isSubscribed(form)
+                            ? 'bg-primary-soft text-primary-text'
+                            : 'bg-fill text-text-2 fm-hover-fill'
+                        }`}
+                        title={isSubscribed(form) ? t('subscribed') : t('subscribe')}
+                      >
+                        {isSubscribed(form) ? (
+                          <BellRing className="h-3.5 w-3.5" />
+                        ) : (
+                          <Bell className="h-3.5 w-3.5" />
+                        )}
+                        {isSubscribed(form) ? t('subscribed') : t('subscribe')}
                       </button>
 
                       <div className="ml-auto flex items-center gap-1">

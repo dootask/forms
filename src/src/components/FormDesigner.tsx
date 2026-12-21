@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlignLeft,
   ArrowDown,
   ArrowUp,
+  BellRing,
   Calendar,
+  CheckCircle2,
   CheckSquare,
   ChevronDown,
   Copy,
@@ -15,13 +17,16 @@ import {
   Monitor,
   Phone,
   Plus,
+  Send,
   Smartphone,
   Star,
   Trash2,
   Type,
   Users,
+  X,
 } from 'lucide-react'
 import { FormRenderer } from '#/components/FormRenderer'
+import { formsApi } from '#/lib/api'
 import { pickDooTaskUsers, showToast } from '#/lib/dootask'
 import { useLocale } from '#/lib/i18n'
 import type {
@@ -29,9 +34,13 @@ import type {
   FieldType,
   FormField,
   FormSettings,
+  UserLite,
 } from '#/lib/types'
 
 interface FormDesignerProps {
+  formId: string
+  botReady?: boolean
+  onBotReadyChange?: (ready: boolean) => void
   title: string
   description: string
   fields: Array<FormField>
@@ -65,6 +74,9 @@ function makeFieldId(): string {
 }
 
 export function FormDesigner({
+  formId,
+  botReady = false,
+  onBotReadyChange,
   title,
   description,
   fields,
@@ -80,6 +92,27 @@ export function FormDesigner({
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop')
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, unknown>>({})
   const [expandedConditionId, setExpandedConditionId] = useState<string | null>(null)
+  const [resolvedUsers, setResolvedUsers] = useState<Record<number, UserLite>>({})
+  const [sendingTest, setSendingTest] = useState(false)
+
+  const notifyIdsKey = (settings.notifyUserIds ?? []).join(',')
+  useEffect(() => {
+    if (mode !== 'settings') return
+    const ids = settings.notifyUserIds ?? []
+    if (ids.length === 0) return
+    let cancelled = false
+    formsApi
+      .resolveUsers(ids)
+      .then((res) => {
+        if (!cancelled) {
+          setResolvedUsers((prev) => ({ ...prev, ...res.users }))
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [mode, notifyIdsKey, settings.notifyUserIds])
 
   const addField = (type: FieldType) => {
     const labelItem = FIELD_PALETTE.find((p) => p.type === type)
@@ -168,13 +201,34 @@ export function FormDesigner({
         max: 10,
       })
       if (!picked) {
-        await showToast('info', '请在 DooTask 内使用选人器，或在下方直接输入用户 ID')
+        await showToast('info', '请在 DooTask 内使用选人器选择通知成员')
         return
       }
+      setResolvedUsers((prev) => {
+        const next = { ...prev }
+        for (const u of picked) next[u.userid] = u
+        return next
+      })
       onSettingsChange({
         ...settings,
         notifyUserIds: picked.map((u) => u.userid),
       })
+    }
+
+    const handleSendTest = async () => {
+      setSendingTest(true)
+      try {
+        const res = await formsApi.sendTestNotification(formId)
+        if (res.botReady) onBotReadyChange?.(true)
+        await showToast('success', t('testNotifySent'))
+      } catch (err) {
+        await showToast(
+          'error',
+          err instanceof Error ? err.message : '发送测试通知失败',
+        )
+      } finally {
+        setSendingTest(false)
+      }
     }
 
     return (
@@ -318,8 +372,8 @@ export function FormDesigner({
             />
           </div>
 
-          <div className="space-y-2 pt-2 border-t border-separator">
-            <div className="flex items-center justify-between gap-2">
+          <div className="space-y-3 pt-2 border-t border-separator">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-sm font-medium">{t('settingsNotifyUsers')}</div>
                 <div className="text-xs text-text-2">
@@ -348,18 +402,76 @@ export function FormDesigner({
                 ) : null}
               </div>
             </div>
+
             {(settings.notifyUserIds?.length ?? 0) > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {settings.notifyUserIds!.map((uid) => (
-                  <span
-                    key={uid}
-                    className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs text-primary-text"
-                  >
-                    UID #{uid}
-                  </span>
-                ))}
+              <div className="flex flex-wrap gap-2">
+                {settings.notifyUserIds!.map((uid) => {
+                  const profile = resolvedUsers[uid]
+                  const displayName = profile?.nickname || `用户#${uid}`
+                  return (
+                    <span
+                      key={uid}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft pl-1.5 pr-2 py-1 text-xs font-medium text-primary-text"
+                    >
+                      {profile?.avatar ? (
+                        <img
+                          src={profile.avatar}
+                          alt={displayName}
+                          className="h-5 w-5 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-white">
+                          {displayName.slice(0, 1)}
+                        </span>
+                      )}
+                      <span>{displayName}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSettingsChange({
+                            ...settings,
+                            notifyUserIds: (settings.notifyUserIds ?? []).filter(
+                              (id) => id !== uid,
+                            ),
+                          })
+                        }
+                        className="ml-0.5 rounded-full p-0.5 hover:bg-fill"
+                        aria-label="Remove"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  )
+                })}
               </div>
             ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-block-2 px-3.5 py-2.5">
+              <div className="flex items-center gap-2 text-xs">
+                {botReady ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-brand shrink-0" />
+                    <span className="text-foreground font-medium">
+                      {t('botStatusReady')}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <BellRing className="h-4 w-4 text-text-3 shrink-0" />
+                    <span className="text-text-2">{t('botStatusPending')}</span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={sendingTest}
+                onClick={() => void handleSendTest()}
+                className="inline-flex h-7 items-center gap-1 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill disabled:opacity-50"
+              >
+                <Send className="h-3 w-3" />
+                {sendingTest ? t('sendingTestNotify') : t('sendTestNotify')}
+              </button>
+            </div>
           </div>
         </div>
       </div>

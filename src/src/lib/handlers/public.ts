@@ -148,11 +148,11 @@ export async function handleSubmitPublicForm(
 
   if (form.settings.notifyUserIds && form.settings.notifyUserIds.length > 0) {
     const summaryLines = form.fields
-      .slice(0, 3)
+      .slice(0, 4)
       .map((f) => {
         const v = validation.sanitizedAnswers[f.id]
         if (v === undefined) return null
-        return `- ${f.title}：${Array.isArray(v) ? v.join('、') : String(v)}`
+        return `- **${f.title}**：${Array.isArray(v) ? v.join('、') : String(v)}`
       })
       .filter(Boolean)
       .join('\n')
@@ -160,6 +160,8 @@ export async function handleSubmitPublicForm(
       notifyUserIds: form.settings.notifyUserIds,
       formTitle: form.title,
       submitterName,
+      submittedAt: created.submittedAt,
+      totalResponses: form.responseCount + 1,
       summaryText: summaryLines,
       operatorToken: tokenFrom(request),
     })

@@ -1,11 +1,19 @@
-import { getDb } from '#/lib/db'
-import type { DooTaskProjectLite } from '#/lib/types'
+import {
+  getBotConfig,
+  incrementUserUnreadCount,
+  setBotConfig,
+} from '#/lib/repo/settings'
+import type { DooTaskProjectLite, UserLite } from '#/lib/types'
 
 const TOKEN_TTL_MS = 60_000
 const DEFAULT_BOT_NAME = '表单与问卷'
 
 function serverUrl(): string {
   return (process.env.DOOTASK_SERVER || 'http://nginx').replace(/\/+$/, '')
+}
+
+function appId(): string {
+  return process.env.DOOTASK_APP_ID || 'forms'
 }
 
 export function normalizeAvatar(raw?: string): string | undefined {
@@ -29,6 +37,16 @@ type DTClient = {
     bot_name?: string
     silence?: boolean
   }) => Promise<T>
+  setAppBadge: (
+    userid: number,
+    options: { count?: number; dot?: boolean; menuKey?: string },
+  ) => Promise<unknown>
+  getUserBasic: (userid: number) => Promise<{
+    userid: number
+    nickname?: string
+    email?: string
+    userimg?: string
+  }>
   getUserInfo: (noCache?: boolean) => Promise<{
     userid: number
     identity?: Array<string>
@@ -38,13 +56,21 @@ type DTClient = {
   }>
 }
 
-async function makeClient(token: string): Promise<DTClient | null> {
+async function makeClient(
+  token: string,
+  extra?: { appid?: string; secret?: string },
+): Promise<DTClient | null> {
   try {
     const mod = await import('@dootask/tools')
     const Ctor = (
       mod as unknown as { DooTaskClient: new (o: unknown) => DTClient }
     ).DooTaskClient
-    return new Ctor({ token, server: serverUrl(), timeoutMs: 8000 })
+    return new Ctor({
+      token,
+      server: serverUrl(),
+      timeoutMs: 8000,
+      ...(extra ?? {}),
+    })
   } catch {
     return null
   }
@@ -60,7 +86,11 @@ export interface VerifiedUser {
 
 interface ServerState {
   tokenCache: Map<string, { value: VerifiedUser; expiresAt: number }>
+  userCache: Map<number, UserLite>
   customTokenVerifier: ((token: string) => Promise<VerifiedUser | null>) | null
+  customNotifySender:
+    | ((userid: number, text: string, operatorToken: string | null) => Promise<boolean>)
+    | null
 }
 
 const SERVER_STATE_KEY = Symbol.for('forms.server-state')
@@ -69,7 +99,9 @@ function serverState(): ServerState {
   const g = globalThis as unknown as Record<symbol, ServerState | undefined>
   return (g[SERVER_STATE_KEY] ??= {
     tokenCache: new Map(),
+    userCache: new Map(),
     customTokenVerifier: null,
+    customNotifySender: null,
   })
 }
 
@@ -79,6 +111,14 @@ export function setTokenVerifierForTesting(
   const s = serverState()
   s.customTokenVerifier = fn
   s.tokenCache.clear()
+}
+
+export function setNotifySenderForTesting(
+  fn:
+    | ((userid: number, text: string, operatorToken: string | null) => Promise<boolean>)
+    | null,
+): void {
+  serverState().customNotifySender = fn
 }
 
 export async function verifyUserToken(
@@ -111,10 +151,65 @@ export async function verifyUserToken(
       identity: Array.isArray(info.identity) ? info.identity : [],
     }
     s.tokenCache.set(token, { value, expiresAt: now + TOKEN_TTL_MS })
+    s.userCache.set(userid, {
+      userid,
+      nickname: value.nickname,
+      email: value.email,
+      avatar: value.avatar,
+    })
     return value
   } catch {
     return null
   }
+}
+
+/** 批量解析 DooTask 用户基本信息（昵称、头像）并短缓存 */
+export async function resolveUsers(
+  userIds: Array<number>,
+  operatorToken?: string | null,
+): Promise<Record<number, UserLite>> {
+  const s = serverState()
+  const result: Record<number, UserLite> = {}
+  const missing: Array<number> = []
+
+  for (const rawId of userIds) {
+    const id = Number(rawId)
+    if (!Number.isInteger(id) || id <= 0) continue
+    const cached = s.userCache.get(id)
+    if (cached) result[id] = cached
+    else if (!missing.includes(id)) missing.push(id)
+  }
+
+  const effectiveToken = operatorToken || getBotConfig().token
+  if (missing.length > 0 && effectiveToken) {
+    const client = await makeClient(effectiveToken)
+    if (client) {
+      await Promise.all(
+        missing.map(async (id) => {
+          try {
+            const u = await client.getUserBasic(id)
+            const lite: UserLite = {
+              userid: id,
+              nickname: u.nickname?.trim() || `用户#${id}`,
+              email: u.email,
+              avatar: normalizeAvatar(u.userimg),
+            }
+            s.userCache.set(id, lite)
+            result[id] = lite
+          } catch {
+            result[id] = { userid: id, nickname: `用户#${id}` }
+          }
+        }),
+      )
+    }
+  }
+
+  for (const id of missing) {
+    if (!(id in result)) {
+      result[id] = { userid: id, nickname: `用户#${id}` }
+    }
+  }
+  return result
 }
 
 /** 列出当前用户可访问的 DooTask 项目列表（用于回复一键转任务） */
@@ -210,64 +305,227 @@ export async function createDooTaskTask(
   }
 }
 
-function getCachedBotToken(): string | null {
+function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+async function fetchBotToken(
+  client: DTClient,
+  botUserId: number,
+): Promise<string | null> {
   try {
-    const db = getDb()
-    const row = db
-      .prepare('SELECT value FROM sys_settings WHERE key = ?')
-      .get('bot_token') as { value: string } | undefined
-    return row?.value || null
-  } catch {
+    const dlg = await client.post<{ id?: number }>('/api/dialog/open/user', {
+      userid: botUserId,
+    })
+    const dialogId = Number(dlg.id) || null
+    if (!dialogId) return null
+
+    await client.post('/api/dialog/msg/sendtext', {
+      dialog_id: dialogId,
+      text: '/token',
+    })
+
+    for (let i = 0; i < 6; i++) {
+      await delay(1500)
+      const res = await client.get<{
+        list?: Array<{
+          type?: string
+          msg?: { type?: string; data?: { token?: string } }
+        }>
+      }>('/api/dialog/msg/list', { dialog_id: dialogId, take: 10 })
+      const list = Array.isArray(res.list) ? res.list : []
+      for (const m of list) {
+        if (
+          m.type === 'template' &&
+          m.msg?.type === '/token' &&
+          m.msg.data?.token
+        ) {
+          return String(m.msg.data.token)
+        }
+      }
+    }
+    return null
+  } catch (e) {
+    console.error('[forms] fetchBotToken failed:', (e as Error).message)
     return null
   }
 }
 
+let ensureBotInFlight: Promise<{ userid: number | null; token: string } | null> | null =
+  null
+
 /**
- * 可选提交通知：若表单配置了 notifyUserIds，则尝试通过已缓存机器人 token 或当前操作者 token 发送私信通知。
- * 任何失败静默忽略，绝不阻断表单提交。
+ * 查找或创建「表单与问卷」通知机器人并缓存其 token 到 sys_settings.bot_token。
+ * 并发触发时合并为单次发现流程；失败返回 null 不阻断主业务。
+ */
+export async function ensureBot(
+  operatorToken: string | null,
+): Promise<{ userid: number | null; token: string } | null> {
+  const cached = getBotConfig()
+  if (cached.token) {
+    return { userid: cached.userid, token: cached.token }
+  }
+  if (!operatorToken) return null
+
+  if (ensureBotInFlight) return ensureBotInFlight
+
+  ensureBotInFlight = (async () => {
+    try {
+      const client = await makeClient(operatorToken)
+      if (!client) return null
+      const name = cached.name || DEFAULT_BOT_NAME
+
+      let botId: number | null = null
+      try {
+        const list = await client.get<{
+          list?: Array<{ id?: number; name?: string }>
+        }>('/api/users/bot/list')
+        const found = (list.list ?? []).find((b) => b.name === name)
+        if (found) botId = Number(found.id) || null
+      } catch {
+        /* 列表查询失败则走新建 */
+      }
+
+      if (!botId) {
+        const created = await client.post<{ id?: number }>(
+          '/api/users/bot/edit',
+          { name },
+        )
+        botId = Number(created.id) || null
+      }
+      if (!botId) return null
+
+      const token = await fetchBotToken(client, botId)
+      if (!token) return null
+
+      setBotConfig({ userid: botId, token, name })
+      return { userid: botId, token }
+    } catch (e) {
+      console.error('[forms] ensureBot failed:', (e as Error).message)
+      return null
+    } finally {
+      ensureBotInFlight = null
+    }
+  })()
+
+  return ensureBotInFlight
+}
+
+/**
+ * 以「表单与问卷」机器人身份向目标用户发送 Markdown 私信通知。
+ * 优先复用缓存的 bot_token（支持外部免登录游客提交时无人值守推送）。
+ */
+export async function notifyUser(
+  userid: number,
+  text: string,
+  operatorToken: string | null = null,
+): Promise<boolean> {
+  if (!userid || userid <= 0 || !text) return false
+  const s = serverState()
+  if (s.customNotifySender) {
+    return s.customNotifySender(userid, text, operatorToken)
+  }
+
+  try {
+    const bot = await ensureBot(operatorToken)
+    if (bot?.token) {
+      const client = await makeClient(bot.token)
+      if (client) {
+        const dlg = await client.post<{ id?: number }>(
+          '/api/dialog/open/user',
+          { userid },
+        )
+        const dialogId = Number(dlg.id) || null
+        if (dialogId) {
+          await client.post('/api/dialog/msg/sendtext', {
+            dialog_id: dialogId,
+            text,
+            text_type: 'md',
+          })
+          return true
+        }
+      }
+    }
+
+    if (operatorToken) {
+      const client = await makeClient(operatorToken)
+      if (client) {
+        await client.sendBotMessage({
+          userid,
+          text,
+          bot_name: DEFAULT_BOT_NAME,
+        })
+        return true
+      }
+    }
+
+    return false
+  } catch (e) {
+    console.error('[forms] notifyUser failed:', (e as Error).message)
+    return false
+  }
+}
+
+/** 同步目标用户在 DooTask 菜单上的未读角标 */
+export async function syncUserBadge(userid: number, count: number): Promise<void> {
+  const secret = process.env.APP_SECRET?.trim()
+  if (!secret || !userid || userid <= 0) return
+  try {
+    const client = await makeClient('', { appid: appId(), secret })
+    if (!client) return
+    if (count > 0) {
+      await client.setAppBadge(userid, { count, menuKey: 'home' })
+    } else {
+      await client.setAppBadge(userid, { count: 0, dot: false, menuKey: 'home' })
+    }
+  } catch (e) {
+    console.error('[forms] syncUserBadge failed:', (e as Error).message)
+  }
+}
+
+function formatLocalTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/**
+ * 表单收到新回复后，向所有订阅者发送机器人 Markdown 通知并更新未读角标。
+ * 任何异常仅记日志，绝不阻断提交主流程。
  */
 export async function sendSubmissionNotifications(params: {
   notifyUserIds: Array<number>
   formTitle: string
   submitterName: string
+  submittedAt: string
+  totalResponses: number
   summaryText: string
   operatorToken?: string | null
 }): Promise<void> {
   if (!params.notifyUserIds.length) return
-  const botToken = getCachedBotToken()
-  const token = botToken || params.operatorToken
-  if (!token) return
 
-  const text = `📋 **${params.formTitle}** 收到新回复\n提交人：${params.submitterName}\n${params.summaryText}`
+  const lines = [
+    `📋 **${params.formTitle}** 收到新回复`,
+    `- **提交人**：${params.submitterName}`,
+    `- **提交时间**：${formatLocalTime(params.submittedAt)}`,
+    `- **累计回复**：第 ${params.totalResponses} 份`,
+  ]
+  if (params.summaryText.trim()) {
+    lines.push('', params.summaryText.trim())
+  }
+  const mdText = lines.join('\n')
 
-  try {
-    const client = await makeClient(token)
-    if (!client) return
-
-    for (const userid of params.notifyUserIds.slice(0, 10)) {
-      try {
-        if (botToken) {
-          await client.sendBotMessage({
-            userid,
-            text,
-            bot_name: DEFAULT_BOT_NAME,
-          })
-        } else {
-          const dlg = await client.post<{ id?: number }>('/api/dialog/open/user', {
-            userid,
-          })
-          if (dlg?.id) {
-            await client.post('/api/dialog/msg/sendtext', {
-              dialog_id: dlg.id,
-              text,
-            })
-          }
-        }
-      } catch {
-        // 静默容错
-      }
+  for (const userid of params.notifyUserIds.slice(0, 20)) {
+    try {
+      await notifyUser(userid, mdText, params.operatorToken ?? null)
+      const unread = incrementUserUnreadCount(userid)
+      await syncUserBadge(userid, unread)
+    } catch (e) {
+      console.error(
+        `[forms] sendSubmissionNotifications failed for uid=${userid}:`,
+        (e as Error).message,
+      )
     }
-  } catch {
-    // 静默容错
   }
 }

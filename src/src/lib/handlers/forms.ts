@@ -7,9 +7,17 @@ import {
 } from '#/lib/auth'
 import {
   createDooTaskTask,
+  ensureBot,
   listDooTaskProjects,
+  notifyUser,
+  resolveUsers,
   sendSubmissionNotifications,
+  syncUserBadge,
 } from '#/lib/dootask-server'
+import {
+  clearUserUnreadCount,
+  getBotConfig,
+} from '#/lib/repo/settings'
 import {
   createForm,
   createResponse,
@@ -33,10 +41,29 @@ import { validateSubmissionAnswers } from '#/lib/validation'
 export async function handleGetMe(request: Request): Promise<Response> {
   const auth = await requireUser(request)
   if (auth instanceof Response) return auth
+  const token = tokenFrom(request)
+  // 异步发现/缓存「表单与问卷」通知机器人，同时清零当前用户菜单未读角标
+  if (token) void ensureBot(token)
+  clearUserUnreadCount(auth.userid)
+  void syncUserBadge(auth.userid, 0)
+  const bot = getBotConfig()
   return Response.json({
     user: auth,
     version: process.env.FORMS_VERSION || '0.1.0',
+    botReady: Boolean(bot.token),
+    botName: bot.name,
   })
+}
+
+export async function handleResolveUsers(request: Request): Promise<Response> {
+  const auth = await requireUser(request)
+  if (auth instanceof Response) return auth
+  const body = await readJson<{ userIds?: Array<number> }>(request)
+  const ids = Array.isArray(body?.userIds)
+    ? body.userIds.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0)
+    : []
+  const users = await resolveUsers(ids, tokenFrom(request))
+  return Response.json({ users })
 }
 
 export async function handleListTemplates(request: Request): Promise<Response> {
@@ -85,6 +112,15 @@ export async function handleCreateForm(request: Request): Promise<Response> {
   }>(request)
   if (!body) return badRequest('请求体必须为合法 JSON')
 
+  const token = tokenFrom(request)
+  if (token) void ensureBot(token)
+
+  // 默认自动订阅创建人，确保新建表单后即可收到新回复通知
+  const defaultNotify =
+    body.settings?.notifyUserIds !== undefined
+      ? body.settings.notifyUserIds
+      : [auth.userid]
+
   if (body.templateKey) {
     const tpl = getTemplateByKey(body.templateKey)
     if (!tpl) return badRequest('指定的内置模板不存在', 'TEMPLATE_NOT_FOUND')
@@ -98,6 +134,7 @@ export async function handleCreateForm(request: Request): Promise<Response> {
         anonymous: Boolean(tpl.defaultAnonymous),
         successMessage: tpl.successMessage.zh,
         ...body.settings,
+        notifyUserIds: defaultNotify,
       },
       creatorId: auth.userid,
       creatorName: auth.nickname,
@@ -113,7 +150,10 @@ export async function handleCreateForm(request: Request): Promise<Response> {
     description: body.description ?? '',
     status: body.status ?? 'draft',
     fields: Array.isArray(body.fields) ? body.fields : [],
-    settings: body.settings,
+    settings: {
+      ...body.settings,
+      notifyUserIds: defaultNotify,
+    },
     creatorId: auth.userid,
     creatorName: auth.nickname,
   })
@@ -146,6 +186,8 @@ export async function handleUpdateForm(
   }>(request)
   if (!body) return badRequest('请求体必须为合法 JSON')
 
+  const token = tokenFrom(request)
+  if (token) void ensureBot(token)
   const updated = updateForm(id, body)
   if (!updated) return notFound('表单不存在')
   return Response.json({ form: updated })
@@ -162,9 +204,83 @@ export async function handleUpdateFormStatus(
   if (!['draft', 'published', 'paused', 'archived'].includes(body.status)) {
     return badRequest('无效的表单状态，应为 draft / published / paused / archived')
   }
+  const token = tokenFrom(request)
+  if (token) void ensureBot(token)
   const updated = updateForm(id, { status: body.status })
   if (!updated) return notFound('表单不存在')
   return Response.json({ form: updated })
+}
+
+/** 一键订阅或取消订阅指定表单的新回复通知 */
+export async function handleToggleSubscription(
+  request: Request,
+  id: string,
+): Promise<Response> {
+  const auth = await requireUser(request)
+  if (auth instanceof Response) return auth
+  const form = getFormById(id)
+  if (!form) return notFound('表单不存在')
+
+  const body = (await readJson<{ subscribed?: boolean }>(request)) ?? {}
+  const current = new Set(form.settings.notifyUserIds ?? [])
+  const nextSubscribed =
+    typeof body.subscribed === 'boolean'
+      ? body.subscribed
+      : !current.has(auth.userid)
+
+  if (nextSubscribed) {
+    current.add(auth.userid)
+    const token = tokenFrom(request)
+    if (token) void ensureBot(token)
+  } else {
+    current.delete(auth.userid)
+  }
+
+  const nextIds = Array.from(current)
+  const updated = updateForm(id, {
+    settings: { notifyUserIds: nextIds },
+  })
+  return Response.json({
+    subscribed: nextSubscribed,
+    notifyUserIds: nextIds,
+    form: updated,
+  })
+}
+
+/** 发送一条测试通知到当前用户，验证「表单与问卷」机器人推送通道 */
+export async function handleSendTestNotification(
+  request: Request,
+  id: string,
+): Promise<Response> {
+  const auth = await requireUser(request)
+  if (auth instanceof Response) return auth
+  const form = getFormById(id)
+  if (!form) return notFound('表单不存在')
+
+  const token = tokenFrom(request)
+  await ensureBot(token)
+  const text = [
+    `🔔 **${form.title}** 通知通道测试`,
+    `- **接收人**：${auth.nickname}`,
+    `- **状态**：机器人推送通道已连通，后续收到新回复（含外部免登录填写）将自动推送至此对话。`,
+  ].join('\n')
+
+  const sent = await notifyUser(auth.userid, text, token)
+  const bot = getBotConfig()
+  if (!sent) {
+    return Response.json(
+      {
+        ok: false,
+        botReady: Boolean(bot.token),
+        error: '发送测试通知失败，请确认插件已在 DooTask 宿主内运行且已授权机器人接口权限',
+      },
+      { status: 502 },
+    )
+  }
+  return Response.json({
+    ok: true,
+    botReady: Boolean(bot.token),
+  })
 }
 
 export async function handleDuplicateForm(
@@ -197,6 +313,9 @@ export async function handleListResponses(
   if (auth instanceof Response) return auth
   const form = getFormById(formId)
   if (!form) return notFound('表单不存在')
+
+  clearUserUnreadCount(auth.userid)
+  void syncUserBadge(auth.userid, 0)
 
   const url = new URL(request.url)
   const keyword = url.searchParams.get('keyword') || undefined
@@ -273,11 +392,11 @@ export async function handleSubmitResponseAuthenticated(
 
   if (form.settings.notifyUserIds && form.settings.notifyUserIds.length > 0) {
     const summaryLines = form.fields
-      .slice(0, 3)
+      .slice(0, 4)
       .map((f) => {
         const v = validation.sanitizedAnswers[f.id]
         if (v === undefined) return null
-        return `- ${f.title}：${Array.isArray(v) ? v.join('、') : String(v)}`
+        return `- **${f.title}**：${Array.isArray(v) ? v.join('、') : String(v)}`
       })
       .filter(Boolean)
       .join('\n')
@@ -285,6 +404,8 @@ export async function handleSubmitResponseAuthenticated(
       notifyUserIds: form.settings.notifyUserIds,
       formTitle: form.title,
       submitterName: isAnonymous ? '匿名成员' : auth.nickname,
+      submittedAt: created.submittedAt,
+      totalResponses: form.responseCount + 1,
       summaryText: summaryLines,
       operatorToken: tokenFrom(request),
     })

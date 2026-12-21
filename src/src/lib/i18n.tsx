@@ -88,10 +88,19 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
     settingsLimitOneDesc: '限制同一成员或同一浏览器仅可提交一次',
     settingsSuccessMsg: '提交成功提示文案',
     settingsSuccessMsgPlaceholder: '提交成功，感谢您的参与！',
-    settingsNotifyUsers: '新提交通知人（可选）',
-    settingsNotifyUsersDesc: '收到新回复时自动通知指定 DooTask 成员',
+    settingsNotifyUsers: '订阅与新提交通知人',
+    settingsNotifyUsersDesc: '收到新回复（含外部免登录填写）时通过「表单与问卷」机器人自动推送并更新未读角标',
     pickUsers: '选择成员',
     clearUsers: '清空',
+    subscribe: '订阅通知',
+    subscribed: '已订阅',
+    subscribedToast: '已订阅该表单的新回复通知',
+    unsubscribedToast: '已取消订阅该表单的新回复通知',
+    botStatusReady: '机器人通知通道已就绪',
+    botStatusPending: '机器人将在首次发送或保存后自动初始化',
+    sendTestNotify: '发送测试通知',
+    sendingTestNotify: '发送中...',
+    testNotifySent: '测试通知已发送至您的 DooTask 对话',
     shareTitle: '分享与二维码',
     shareLinkLabel: '填写链接',
     copyLink: '复制链接',
@@ -226,10 +235,19 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
     settingsLimitOneDesc: 'Allow each user or browser to submit only once',
     settingsSuccessMsg: 'Success Message',
     settingsSuccessMsgPlaceholder: 'Thank you for your submission!',
-    settingsNotifyUsers: 'Submission Notifications (Optional)',
-    settingsNotifyUsersDesc: 'Notify selected DooTask members on each new response',
+    settingsNotifyUsers: 'Subscribers & Submission Notifications',
+    settingsNotifyUsersDesc: 'Push instant DooTask bot notifications and update menu badge on every new response',
     pickUsers: 'Select Members',
     clearUsers: 'Clear',
+    subscribe: 'Subscribe',
+    subscribed: 'Subscribed',
+    subscribedToast: 'Subscribed to new response notifications',
+    unsubscribedToast: 'Unsubscribed from new response notifications',
+    botStatusReady: 'Bot notification channel ready',
+    botStatusPending: 'Bot initializes automatically on first use',
+    sendTestNotify: 'Send Test Notification',
+    sendingTestNotify: 'Sending...',
+    testNotifySent: 'Test notification sent to your DooTask chat',
     shareTitle: 'Share & QR Code',
     shareLinkLabel: 'Form URL',
     copyLink: 'Copy Link',
@@ -284,9 +302,13 @@ const MESSAGES: Record<Locale, Record<string, string>> = {
 let currentLocale: Locale = 'zh'
 const listeners = new Set<(l: Locale) => void>()
 
+/** 支持 zh-CHT / zh-TW / zh-HK -> zh -> en 回退 */
 export function normalizeLocale(raw?: string | null): Locale {
   if (!raw) return 'zh'
-  return raw.toLowerCase().startsWith('en') ? 'en' : 'zh'
+  const lower = raw.trim().toLowerCase()
+  if (lower.startsWith('zh')) return 'zh'
+  if (lower.startsWith('en')) return 'en'
+  return 'en'
 }
 
 export function getAppLocale(): Locale {
@@ -296,13 +318,6 @@ export function getAppLocale(): Locale {
 export function setAppLocale(next: Locale): void {
   if (currentLocale === next) return
   currentLocale = next
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem('forms:lang', next)
-    } catch {
-      // ignore
-    }
-  }
   for (const fn of listeners) fn(next)
 }
 
@@ -333,12 +348,9 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const qp = new URLSearchParams(window.location.search).get('lang')
-    const stored = window.localStorage.getItem('forms:lang')
     const initial = qp
       ? normalizeLocale(qp)
-      : stored
-        ? normalizeLocale(stored)
-        : normalizeLocale(navigator.language)
+      : normalizeLocale(navigator.language)
     currentLocale = initial
     setLoc(initial)
 

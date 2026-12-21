@@ -55,6 +55,7 @@ menu_items:
     presentation: page
     chrome: immersive
     popout: true
+    badge_clear_on_open: true
 
 openapi:
   file: ./openapi.yaml

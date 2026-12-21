@@ -5,8 +5,10 @@ import {
   handleCreateForm,
   handleGetFormStats,
   handleListForms,
+  handleToggleSubscription,
   handleUpdateFormStatus,
 } from '#/lib/handlers/forms'
+import { normalizeLocale } from '#/lib/i18n'
 import {
   handleGetPublicForm,
   handleSubmitPublicForm,
@@ -316,5 +318,67 @@ describe('Forms core logic', () => {
     )
     const listData = (await listRes.json()) as { total: number }
     expect(listData.total).toBe(1)
+  })
+
+  it('auto-subscribes creator on form creation and supports one-click subscription toggle', async () => {
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer valid-token',
+    }
+
+    // Create form without explicit notifyUserIds -> defaults to [creator.userid] (10)
+    const createRes = await handleCreateForm(
+      new Request('http://localhost/apps/forms/api/forms', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ title: '默认订阅测试表单' }),
+      }),
+    )
+    expect(createRes.status).toBe(201)
+    const { form } = (await createRes.json()) as {
+      form: { id: string; settings: { notifyUserIds?: Array<number> } }
+    }
+    expect(form.settings.notifyUserIds).toEqual([10])
+
+    // Toggle off
+    const offRes = await handleToggleSubscription(
+      new Request(`http://localhost/apps/forms/api/forms/${form.id}/subscription`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      }),
+      form.id,
+    )
+    expect(offRes.status).toBe(200)
+    const offData = (await offRes.json()) as {
+      subscribed: boolean
+      notifyUserIds: Array<number>
+    }
+    expect(offData.subscribed).toBe(false)
+    expect(offData.notifyUserIds).toEqual([])
+
+    // Toggle back on
+    const onRes = await handleToggleSubscription(
+      new Request(`http://localhost/apps/forms/api/forms/${form.id}/subscription`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      }),
+      form.id,
+    )
+    expect(onRes.status).toBe(200)
+    const onData = (await onRes.json()) as {
+      subscribed: boolean
+      notifyUserIds: Array<number>
+    }
+    expect(onData.subscribed).toBe(true)
+    expect(onData.notifyUserIds).toEqual([10])
+
+    // Language fallback: zh-CHT -> zh -> en
+    expect(normalizeLocale('zh-CHT')).toBe('zh')
+    expect(normalizeLocale('zh-TW')).toBe('zh')
+    expect(normalizeLocale('zh-CN')).toBe('zh')
+    expect(normalizeLocale('en-US')).toBe('en')
+    expect(normalizeLocale('fr-FR')).toBe('en')
   })
 })

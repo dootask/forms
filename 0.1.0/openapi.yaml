@@ -187,6 +187,75 @@ paths:
                   form:
                     $ref: "#/components/schemas/Form"
 
+  /apps/forms/api/forms/{id}/subscription:
+    post:
+      operationId: toggle-subscription
+      summary: 一键订阅或取消订阅表单新回复通知
+      description: >-
+        将当前调用者加入或移出指定表单的订阅通知名单（notifyUserIds）。
+        省略 subscribed 参数时自动切换当前订阅状态；订阅后每当表单收到新回复（含外部免登录填写），
+        将通过「表单与问卷」机器人自动推送 Markdown 摘要并更新菜单未读角标。
+      tags: [forms]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 表单 ID
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subscribed:
+                  type: boolean
+                  description: true 订阅，false 取消订阅；省略则按当前状态取反
+      responses:
+        "200":
+          description: 订阅状态更新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subscribed:
+                    type: boolean
+                  notifyUserIds:
+                    type: array
+                    items:
+                      type: integer
+                  form:
+                    $ref: "#/components/schemas/Form"
+
+  /apps/forms/api/forms/{id}/test-notify:
+    post:
+      operationId: send-test-notification
+      summary: 发送表单通知通道测试消息
+      description: 初始化或复用「表单与问卷」通知机器人，向当前调用者发送一条测试通知消息。
+      tags: [forms]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: 表单 ID
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 测试消息发送成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                  botReady:
+                    type: boolean
+
   /apps/forms/api/forms/{id}/responses:
     get:
       operationId: list-responses

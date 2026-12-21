@@ -10,6 +10,7 @@ import type {
   FormStatus,
   FormTemplate,
   PublicFormDTO,
+  UserLite,
 } from '#/lib/types'
 
 const BASE = '/apps/forms/api'
@@ -57,7 +58,19 @@ async function apiFetch<T>(
 }
 
 export const formsApi = {
-  getMe: () => apiFetch<{ user: AuthUser; version: string }>('/me'),
+  getMe: () =>
+    apiFetch<{
+      user: AuthUser
+      version: string
+      botReady: boolean
+      botName: string
+    }>('/me'),
+
+  resolveUsers: (userIds: Array<number>) =>
+    apiFetch<{ users: Record<number, UserLite> }>('/users/resolve', {
+      method: 'POST',
+      body: JSON.stringify({ userIds }),
+    }),
 
   listTemplates: () => apiFetch<{ items: Array<FormTemplate> }>('/templates'),
 
@@ -106,6 +119,22 @@ export const formsApi = {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
+
+  toggleSubscription: (id: string, subscribed?: boolean) =>
+    apiFetch<{
+      subscribed: boolean
+      notifyUserIds: Array<number>
+      form: FormDTO
+    }>(`/forms/${id}/subscription`, {
+      method: 'POST',
+      body: JSON.stringify(subscribed === undefined ? {} : { subscribed }),
+    }),
+
+  sendTestNotification: (id: string) =>
+    apiFetch<{ ok: boolean; botReady: boolean; error?: string }>(
+      `/forms/${id}/test-notify`,
+      { method: 'POST' },
+    ),
 
   duplicateForm: (id: string) =>
     apiFetch<{ form: FormDTO }>(`/forms/${id}/duplicate`, {
