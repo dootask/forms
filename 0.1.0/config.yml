@@ -56,6 +56,14 @@ menu_items:
     chrome: immersive
     popout: true
     badge_clear_on_open: true
+  - key: detail
+    label:
+      en: Form Details
+      zh: 表单详情
+    url: "apps/forms/?theme={system_theme}&lang={system_lang}"
+    presentation: page
+    chrome: immersive
+    popout: true
 
 openapi:
   file: ./openapi.yaml

@@ -169,6 +169,11 @@ export const formsApi = {
       method: 'DELETE',
     }),
 
+  getResponse: (formId: string, responseId: string) =>
+    apiFetch<{ response: FormResponseDTO }>(
+      `/forms/${formId}/responses/${responseId}`,
+    ),
+
   convertResponseToTask: (
     formId: string,
     responseId: string,

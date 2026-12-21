@@ -35,6 +35,8 @@ import { formatOptionDisplay } from '#/lib/validation'
 interface FormResponsesViewProps {
   form: FormDTO
   mode: 'responses' | 'analytics'
+  initialResponseId?: string | null
+  onConsumeInitialResponse?: () => void
 }
 
 function formatDateTime(iso: string): string {
@@ -83,7 +85,12 @@ function formatAnswerText(field: FormField | undefined, val: unknown): string {
   return formatOptionDisplay(String(val))
 }
 
-export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
+export function FormResponsesView({
+  form,
+  mode,
+  initialResponseId,
+  onConsumeInitialResponse,
+}: FormResponsesViewProps) {
   const { t } = useLocale()
   const [keyword, setKeyword] = useState('')
   const [page, setPage] = useState(1)
@@ -141,6 +148,32 @@ export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
       void loadStats()
     }
   }, [mode, loadResponses, loadStats])
+
+  // 支持机器人消息卡片深链直达指定回复详情抽屉
+  useEffect(() => {
+    if (mode !== 'responses' || !initialResponseId) return
+    let cancelled = false
+    const hit = responses.find((r) => r.id === initialResponseId)
+    if (hit) {
+      setSelected(hit)
+      onConsumeInitialResponse?.()
+      return
+    }
+    formsApi
+      .getResponse(form.id, initialResponseId)
+      .then((res) => {
+        if (!cancelled && res.response) {
+          setSelected(res.response)
+          onConsumeInitialResponse?.()
+        }
+      })
+      .catch(() => {
+        if (!cancelled) onConsumeInitialResponse?.()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [mode, initialResponseId, form.id, responses, onConsumeInitialResponse])
 
   const handleDeleteResponse = async (resp: FormResponseDTO) => {
     const ok = await confirmAction({

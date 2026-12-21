@@ -490,11 +490,23 @@ function formatLocalTime(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** 构造 DooTask 聊天卡片内的 open-micro-app 按钮，点击直达表单/回复详情（menu key = detail） */
+export function buildOpenFormCard(
+  query: Record<string, string>,
+  label: string,
+): string {
+  const id = process.env.DOOTASK_APP_ID?.trim() || 'forms'
+  const encoded = JSON.stringify(query)
+  return `> <div class="open-micro-app" data-app-id="${id}" data-app-key="detail" data-app-query='${encoded}'>${label}</div>`
+}
+
 /**
  * 表单收到新回复后，向所有订阅者发送机器人 Markdown 通知并更新未读角标。
  * 任何异常仅记日志，绝不阻断提交主流程。
  */
 export async function sendSubmissionNotifications(params: {
+  formId: string
+  responseId: string
   notifyUserIds: Array<number>
   formTitle: string
   submitterName: string
@@ -506,7 +518,7 @@ export async function sendSubmissionNotifications(params: {
   if (!params.notifyUserIds.length) return
 
   const lines = [
-    `📋 **${params.formTitle}** 收到新回复`,
+    `**【表单新回复】${params.formTitle}**`,
     `- **提交人**：${params.submitterName}`,
     `- **提交时间**：${formatLocalTime(params.submittedAt)}`,
     `- **累计回复**：第 ${params.totalResponses} 份`,
@@ -514,6 +526,17 @@ export async function sendSubmissionNotifications(params: {
   if (params.summaryText.trim()) {
     lines.push('', params.summaryText.trim())
   }
+  lines.push(
+    '',
+    buildOpenFormCard(
+      {
+        formId: params.formId,
+        responseId: params.responseId,
+        tab: 'responses',
+      },
+      '查看回复详情',
+    ),
+  )
   const mdText = lines.join('\n')
 
   for (const userid of params.notifyUserIds.slice(0, 20)) {

@@ -157,6 +157,8 @@ export async function handleSubmitPublicForm(
       .filter(Boolean)
       .join('\n')
     void sendSubmissionNotifications({
+      formId: form.id,
+      responseId: created.id,
       notifyUserIds: form.settings.notifyUserIds,
       formTitle: form.title,
       submitterName,

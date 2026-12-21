@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { resetDbForTesting } from '#/lib/db'
-import { setTokenVerifierForTesting } from '#/lib/dootask-server'
+import {
+  buildOpenFormCard,
+  setTokenVerifierForTesting,
+} from '#/lib/dootask-server'
 import {
   handleCreateForm,
   handleGetFormStats,
@@ -489,5 +492,26 @@ describe('Forms core logic', () => {
     expect(good.sanitizedAnswers.rad).toBe('__other__:线下大会')
     expect(good.sanitizedAnswers.chk).toEqual(['A', '__other__:自定义偏好'])
     expect(good.sanitizedAnswers.agree).toBe(true)
+  })
+
+  it('builds .open-micro-app card markup with DOOTASK_APP_ID and detail key', () => {
+    const prev = process.env.DOOTASK_APP_ID
+    try {
+      process.env.DOOTASK_APP_ID = 'community_kuaifan_forms'
+      const card = buildOpenFormCard(
+        { formId: 'frm_demo_csat', responseId: 'rsp_demo_01', tab: 'responses' },
+        '查看回复详情',
+      )
+      expect(card).toContain('class="open-micro-app"')
+      expect(card).toContain('data-app-id="community_kuaifan_forms"')
+      expect(card).toContain('data-app-key="detail"')
+      expect(card).toContain(
+        `data-app-query='{"formId":"frm_demo_csat","responseId":"rsp_demo_01","tab":"responses"}'`,
+      )
+      expect(card).toContain('>查看回复详情</div>')
+    } finally {
+      if (prev === undefined) delete process.env.DOOTASK_APP_ID
+      else process.env.DOOTASK_APP_ID = prev
+    }
   })
 })

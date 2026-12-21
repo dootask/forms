@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import {
   Archive,
@@ -68,6 +68,8 @@ function FormsWorkspacePage() {
   // 当前编辑/查看的表单
   const [activeForm, setActiveForm] = useState<FormDTO | null>(null)
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('design')
+  const [deepLinkResponseId, setDeepLinkResponseId] = useState<string | null>(null)
+  const deepLinkHandledRef = useRef(false)
   const [draftTitle, setDraftTitle] = useState('')
   const [draftDesc, setDraftDesc] = useState('')
   const [draftFields, setDraftFields] = useState<Array<FormField>>([])
@@ -130,6 +132,52 @@ function FormsWorkspacePage() {
     if (hostStatus === 'loading') return
     void loadForms()
   }, [hostStatus, loadForms])
+
+  // 处理来自机器人消息卡片的深链参数（?formId=...&responseId=...&tab=...）
+  useEffect(() => {
+    if (hostStatus === 'loading' || deepLinkHandledRef.current) return
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const targetFormId = params.get('formId')?.trim()
+    if (!targetFormId) {
+      deepLinkHandledRef.current = true
+      return
+    }
+    const targetResponseId = params.get('responseId')?.trim() || null
+    const rawTab = params.get('tab')?.trim()
+    const validTab: WorkspaceTab =
+      rawTab === 'design' ||
+      rawTab === 'settings' ||
+      rawTab === 'responses' ||
+      rawTab === 'analytics'
+        ? rawTab
+        : targetResponseId
+          ? 'responses'
+          : 'design'
+
+    deepLinkHandledRef.current = true
+    // 清理深链 query（保留 theme/lang），避免返回列表后再次触发跳转
+    params.delete('formId')
+    params.delete('responseId')
+    params.delete('tab')
+    const qs = params.toString()
+    const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`
+    window.history.replaceState(null, '', cleanUrl)
+
+    const hit = forms.find((f) => f.id === targetFormId)
+    if (hit) {
+      openFormWorkspace(hit, validTab)
+      if (targetResponseId) setDeepLinkResponseId(targetResponseId)
+      return
+    }
+    formsApi
+      .getForm(targetFormId)
+      .then((res) => {
+        openFormWorkspace(res.form, validTab)
+        if (targetResponseId) setDeepLinkResponseId(targetResponseId)
+      })
+      .catch(() => {})
+  }, [hostStatus, forms])
 
   const openFormWorkspace = (form: FormDTO, tab: WorkspaceTab = 'design') => {
     setActiveForm(form)
@@ -411,7 +459,12 @@ function FormsWorkspacePage() {
               onSettingsChange={setDraftSettings}
             />
           ) : (
-            <FormResponsesView form={activeForm} mode={activeTab} />
+            <FormResponsesView
+              form={activeForm}
+              mode={activeTab}
+              initialResponseId={deepLinkResponseId}
+              onConsumeInitialResponse={() => setDeepLinkResponseId(null)}
+            />
           )}
         </main>
 

@@ -6,6 +6,7 @@ import {
   tokenFrom,
 } from '#/lib/auth'
 import {
+  buildOpenFormCard,
   createDooTaskTask,
   ensureBot,
   listDooTaskProjects,
@@ -260,9 +261,11 @@ export async function handleSendTestNotification(
   const token = tokenFrom(request)
   await ensureBot(token)
   const text = [
-    `🔔 **${form.title}** 通知通道测试`,
+    `**【通知测试】${form.title}**`,
     `- **接收人**：${auth.nickname}`,
     `- **状态**：机器人推送通道已连通，后续收到新回复（含外部免登录填写）将自动推送至此对话。`,
+    '',
+    buildOpenFormCard({ formId: form.id, tab: 'settings' }, '打开表单设置'),
   ].join('\n')
 
   const sent = await notifyUser(auth.userid, text, token)
@@ -401,6 +404,8 @@ export async function handleSubmitResponseAuthenticated(
       .filter(Boolean)
       .join('\n')
     void sendSubmissionNotifications({
+      formId: form.id,
+      responseId: created.id,
       notifyUserIds: form.settings.notifyUserIds,
       formTitle: form.title,
       submitterName: isAnonymous ? '匿名成员' : auth.nickname,
