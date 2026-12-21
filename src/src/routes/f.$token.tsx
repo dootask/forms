@@ -1,0 +1,237 @@
+import { useEffect, useState } from 'react'
+import { createFileRoute } from '@tanstack/react-router'
+import { AlertCircle, CheckCircle2, Lock, Send, Shield } from 'lucide-react'
+import { FormRenderer } from '#/components/FormRenderer'
+import { ApiError, formsApi } from '#/lib/api'
+import { useLocale } from '#/lib/i18n'
+import type { PublicFormDTO } from '#/lib/types'
+
+export const Route = createFileRoute('/f/$token')({
+  component: PublicFormFillPage,
+})
+
+function getOrCreateBrowserFingerprint(): string {
+  if (typeof window === 'undefined') return ''
+  const key = 'forms:client_fp'
+  try {
+    let fp = window.localStorage.getItem(key)
+    if (!fp) {
+      fp = `fp_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`
+      window.localStorage.setItem(key, fp)
+    }
+    return fp
+  } catch {
+    return ''
+  }
+}
+
+function PublicFormFillPage() {
+  const { token } = Route.useParams()
+  const { t } = useLocale()
+
+  const [form, setForm] = useState<PublicFormDTO | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const [answers, setAnswers] = useState<Record<string, unknown>>({})
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [password, setPassword] = useState('')
+  const [guestName, setGuestName] = useState('')
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [submittedMsg, setSubmittedMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setLoadError(null)
+    formsApi
+      .getPublicForm(token)
+      .then((res) => {
+        if (!cancelled) setForm(res.form)
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : '表单不存在或链接已失效')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [token])
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!form) return
+    setSubmitError(null)
+    setFieldErrors({})
+    setSubmitting(true)
+    try {
+      const res = await formsApi.submitPublicForm(
+        token,
+        {
+          answers,
+          password: password || undefined,
+          submitterName: guestName.trim() || undefined,
+          clientFingerprint: getOrCreateBrowserFingerprint() || undefined,
+        },
+        form.accessMode === 'internal',
+      )
+      setSubmittedMsg(res.successMessage)
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSubmitError(err.message)
+        if (err.details && typeof err.details === 'object') {
+          setFieldErrors(err.details as Record<string, string>)
+        }
+      } else {
+        setSubmitError(err instanceof Error ? err.message : '提交失败')
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const closedLabel = (reason?: PublicFormDTO['closedReason']): string => {
+    switch (reason) {
+      case 'not_published':
+        return t('publicClosedNotPublished')
+      case 'paused':
+        return t('publicClosedPaused')
+      case 'archived':
+        return t('publicClosedArchived')
+      case 'quota_reached':
+        return t('publicClosedQuota')
+      case 'deadline_passed':
+        return t('publicClosedDeadline')
+      default:
+        return t('publicClosedPaused')
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-canvas py-6 px-4 fm-safe-bottom">
+      <div className="mx-auto max-w-2xl">
+        {loading ? (
+          <div className="rounded-2xl bg-block p-10 text-center text-sm text-text-3">
+            {t('loading')}
+          </div>
+        ) : loadError || !form ? (
+          <div className="rounded-2xl bg-block p-10 text-center space-y-2">
+            <AlertCircle className="h-8 w-8 text-danger-text mx-auto" />
+            <div className="text-base font-semibold">
+              {loadError || '表单不存在'}
+            </div>
+          </div>
+        ) : submittedMsg ? (
+          <div className="rounded-2xl bg-block p-10 text-center space-y-4">
+            <CheckCircle2 className="h-12 w-12 text-brand mx-auto" />
+            <h1 className="text-xl font-semibold text-foreground">
+              {form.title}
+            </h1>
+            <p className="text-sm text-text-2 whitespace-pre-wrap leading-relaxed">
+              {submittedMsg}
+            </p>
+            {!form.limitOnePerUser ? (
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnswers({})
+                    setSubmittedMsg(null)
+                  }}
+                  className="rounded-xl bg-fill-button px-4 py-2 text-xs font-medium text-foreground fm-hover-fill"
+                >
+                  {t('publicReset')}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : !form.acceptingResponses ? (
+          <div className="rounded-2xl bg-block p-10 text-center space-y-3">
+            <AlertCircle className="h-9 w-9 text-warning-text mx-auto" />
+            <h1 className="text-lg font-semibold">{form.title}</h1>
+            <p className="text-sm text-text-2">{closedLabel(form.closedReason)}</p>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {form.accessMode === 'internal' ? (
+              <div className="flex items-center gap-2 rounded-2xl bg-info-soft px-4 py-3 text-xs text-info-text">
+                <Shield className="h-4 w-4 shrink-0" />
+                <span>{t('publicInternalOnly')}</span>
+              </div>
+            ) : null}
+
+            <FormRenderer
+              title={form.title}
+              description={form.description}
+              fields={form.fields}
+              answers={answers}
+              errors={fieldErrors}
+              onChange={(fid, val) => {
+                setAnswers((prev) => ({ ...prev, [fid]: val }))
+                if (fieldErrors[fid]) {
+                  setFieldErrors((prev) => {
+                    const next = { ...prev }
+                    delete next[fid]
+                    return next
+                  })
+                }
+              }}
+            />
+
+            {form.requiresPassword ? (
+              <div className="rounded-2xl bg-block p-5 space-y-2">
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <Lock className="h-4 w-4 text-warning-text" />
+                  <span>{t('publicPasswordRequired')}</span>
+                </div>
+                <input
+                  type="password"
+                  required
+                  className="fm-input"
+                  placeholder={t('settingsPasswordPlaceholder')}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </div>
+            ) : null}
+
+            {form.accessMode !== 'internal' ? (
+              <div className="rounded-2xl bg-block p-5 space-y-1.5">
+                <label className="text-xs font-medium text-text-2">
+                  {t('publicGuestName')}
+                </label>
+                <input
+                  type="text"
+                  className="fm-input"
+                  placeholder={t('publicGuestNamePlaceholder')}
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                />
+              </div>
+            ) : null}
+
+            {submitError ? (
+              <div className="rounded-xl bg-danger-soft px-4 py-3 text-xs text-danger-text">
+                {submitError}
+              </div>
+            ) : null}
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"
+            >
+              <Send className="h-4 w-4" />
+              {submitting ? t('publicSubmitting') : t('publicSubmit')}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  )
+}

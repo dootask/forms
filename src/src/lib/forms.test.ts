@@ -1,0 +1,276 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { resetDbForTesting } from '#/lib/db'
+import { setTokenVerifierForTesting } from '#/lib/dootask-server'
+import {
+  handleCreateForm,
+  handleGetFormStats,
+  handleListForms,
+  handleUpdateFormStatus,
+} from '#/lib/handlers/forms'
+import {
+  handleGetPublicForm,
+  handleSubmitPublicForm,
+} from '#/lib/handlers/public'
+import { exportResponsesCsv } from '#/lib/repo/forms'
+import type { FormField } from '#/lib/types'
+import { isFieldVisible, validateSubmissionAnswers } from '#/lib/validation'
+
+describe('Forms core logic', () => {
+  beforeEach(() => {
+    resetDbForTesting()
+    setTokenVerifierForTesting(async (token) => {
+      if (token === 'valid-token') {
+        return {
+          userid: 10,
+          nickname: '测试成员',
+          email: 'member@test.local',
+          identity: ['admin'],
+        }
+      }
+      return null
+    })
+  })
+
+  it('evaluates conditional field visibility accurately', () => {
+    const fields: Array<FormField> = [
+      {
+        id: 'q1',
+        type: 'radio',
+        title: '是否参加',
+        required: true,
+        options: ['参加', '不参加'],
+      },
+      {
+        id: 'q2',
+        type: 'text',
+        title: '同行人数',
+        required: true,
+        condition: { fieldId: 'q1', operator: 'equals', value: '参加' },
+      },
+    ]
+
+    expect(isFieldVisible(fields[1], { q1: '参加' }, fields)).toBe(true)
+    expect(isFieldVisible(fields[1], { q1: '不参加' }, fields)).toBe(false)
+
+    // Hidden required field should NOT trigger validation error
+    const resHidden = validateSubmissionAnswers(fields, { q1: '不参加' })
+    expect(resHidden.valid).toBe(true)
+    expect(resHidden.sanitizedAnswers).toEqual({ q1: '不参加' })
+
+    // Visible required field MUST trigger validation error when empty
+    const resVisibleMissing = validateSubmissionAnswers(fields, { q1: '参加' })
+    expect(resVisibleMissing.valid).toBe(false)
+    expect(resVisibleMissing.errors.q2).toBeDefined()
+  })
+
+  it('validates field types (rating, email, phone, date, checkbox)', () => {
+    const fields: Array<FormField> = [
+      { id: 'r', type: 'rating', title: '评分', required: true, ratingMax: 5 },
+      { id: 'e', type: 'email', title: '邮箱', required: true },
+      { id: 'p', type: 'phone', title: '手机', required: true },
+      { id: 'd', type: 'date', title: '日期', required: true },
+      {
+        id: 'c',
+        type: 'checkbox',
+        title: '多选',
+        required: true,
+        options: ['A', 'B'],
+      },
+    ]
+
+    const bad = validateSubmissionAnswers(fields, {
+      r: 8,
+      e: 'not-an-email',
+      p: 'abc',
+      d: '2026/12/21',
+      c: ['C'],
+    })
+    expect(bad.valid).toBe(false)
+    expect(Object.keys(bad.errors)).toEqual(['r', 'e', 'p', 'd', 'c'])
+
+    const good = validateSubmissionAnswers(fields, {
+      r: 5,
+      e: 'ok@example.com',
+      p: '13800138000',
+      d: '2026-12-21',
+      c: ['A', 'B'],
+    })
+    expect(good.valid).toBe(true)
+    expect(good.sanitizedAnswers.r).toBe(5)
+  })
+
+  it('enforces public form lifecycle, password, quota, limit-one, stats, and CSV export', async () => {
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer valid-token',
+    }
+
+    // 1. Create from built-in template
+    const createRes = await handleCreateForm(
+      new Request('http://localhost/apps/forms/api/forms', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          templateKey: 'customer-csat',
+          settings: {
+            accessMode: 'password',
+            accessPassword: 'secret',
+            maxResponses: 2,
+            limitOnePerUser: true,
+          },
+        }),
+      }),
+    )
+    expect(createRes.status).toBe(201)
+    const { form } = (await createRes.json()) as {
+      form: { id: string; shareToken: string; status: string }
+    }
+    expect(form.status).toBe('draft')
+
+    // 2. Public GET hides password & reports not accepting while draft
+    const pubDraftRes = await handleGetPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}`),
+      form.shareToken,
+    )
+    const pubDraft = (await pubDraftRes.json()) as {
+      form: { acceptingResponses: boolean; requiresPassword: boolean; accessPassword?: string }
+    }
+    expect(pubDraft.form.acceptingResponses).toBe(false)
+    expect(pubDraft.form.requiresPassword).toBe(true)
+    expect(pubDraft.form.accessPassword).toBeUndefined()
+
+    // 3. Publish form
+    const pubStatusRes = await handleUpdateFormStatus(
+      new Request(`http://localhost/apps/forms/api/forms/${form.id}/status`, {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ status: 'published' }),
+      }),
+      form.id,
+    )
+    expect(pubStatusRes.status).toBe(200)
+
+    // 4. Wrong password rejected (403)
+    const wrongPwd = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: 'wrong',
+          answers: {
+            f_overall: 5,
+            f_channel: '项目与任务协作',
+            f_recommend: '非常愿意',
+          },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(wrongPwd.status).toBe(403)
+
+    // 5. Valid submission succeeds
+    const okSub1 = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: 'secret',
+          clientFingerprint: 'fp-browser-1',
+          submitterName: '访客甲',
+          answers: {
+            f_overall: 5,
+            f_channel: '项目与任务协作',
+            f_highlights: ['界面简洁易用'],
+            f_recommend: '非常愿意',
+          },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(okSub1.status).toBe(201)
+
+    // 6. Duplicate browser fingerprint blocked
+    const dupSub = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: 'secret',
+          clientFingerprint: 'fp-browser-1',
+          answers: {
+            f_overall: 4,
+            f_channel: '项目与任务协作',
+            f_recommend: '非常愿意',
+          },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(dupSub.status).toBe(400)
+
+    // 7. Second distinct visitor succeeds, third hits quota (maxResponses: 2)
+    const okSub2 = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: 'secret',
+          clientFingerprint: 'fp-browser-2',
+          submitterName: '访客乙',
+          answers: {
+            f_overall: 3,
+            f_channel: '即时通讯与会议',
+            f_recommend: '可能会考虑',
+          },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(okSub2.status).toBe(201)
+
+    const quotaHit = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: 'secret',
+          clientFingerprint: 'fp-browser-3',
+          answers: {
+            f_overall: 5,
+            f_channel: '项目与任务协作',
+            f_recommend: '非常愿意',
+          },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(quotaHit.status).toBe(400)
+
+    // 8. Stats & CSV export & List forms
+    const statsRes = await handleGetFormStats(
+      new Request(`http://localhost/apps/forms/api/forms/${form.id}/stats?days=7`, {
+        headers: authHeaders,
+      }),
+      form.id,
+    )
+    expect(statsRes.status).toBe(200)
+    const { stats } = (await statsRes.json()) as {
+      stats: { totalResponses: number; fields: Array<{ fieldId: string; average?: number }> }
+    }
+    expect(stats.totalResponses).toBe(2)
+    const ratingField = stats.fields.find((f) => f.fieldId === 'f_overall')
+    expect(ratingField?.average).toBe(4)
+
+    const csv = exportResponsesCsv(form.id)
+    expect(csv?.csv).toContain('访客甲')
+    expect(csv?.csv).toContain('访客乙')
+
+    const listRes = await handleListForms(
+      new Request('http://localhost/apps/forms/api/forms?status=published', {
+        headers: authHeaders,
+      }),
+    )
+    const listData = (await listRes.json()) as { total: number }
+    expect(listData.total).toBe(1)
+  })
+})

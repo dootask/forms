@@ -1,0 +1,22 @@
+name:
+  en: Forms
+  zh: 表单与问卷
+description:
+  en: Visual form and survey builder with templates, conditional logic, public share links, QR codes, real-time analytics, and one-click DooTask task conversion.
+  zh: 可视化表单与问卷系统，支持内置模板、条件显示逻辑、对外免登录公开填写与二维码、实时统计看板，以及回复一键转 DooTask 任务。
+author: kuaifan
+website: https://www.dootask.com/
+tags:
+  - 表单
+  - 问卷
+  - 收集表
+  - forms
+  - survey
+categories:
+  - collaboration
+  - productivity
+openapi:
+  file: ./openapi.yaml
+  service: forms
+  port: 3000
+knowledge_base: ./ai-kb

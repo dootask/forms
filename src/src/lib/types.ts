@@ -1,0 +1,156 @@
+export type FormStatus = 'draft' | 'published' | 'paused' | 'archived'
+
+export type AccessMode = 'internal' | 'public' | 'password'
+
+export type FieldType =
+  | 'text'
+  | 'textarea'
+  | 'radio'
+  | 'checkbox'
+  | 'select'
+  | 'number'
+  | 'rating'
+  | 'date'
+  | 'email'
+  | 'phone'
+
+export interface FieldCondition {
+  fieldId: string
+  operator: 'equals' | 'not_equals' | 'includes'
+  value: string
+}
+
+export interface FormField {
+  id: string
+  type: FieldType
+  title: string
+  description?: string
+  placeholder?: string
+  required: boolean
+  options?: Array<string>
+  ratingMax?: 5 | 10
+  condition?: FieldCondition | null
+}
+
+export interface FormSettings {
+  accessMode: AccessMode
+  anonymous: boolean
+  accessPassword?: string
+  maxResponses?: number | null
+  deadlineAt?: string | null
+  limitOnePerUser: boolean
+  successMessage?: string
+  notifyUserIds?: Array<number>
+}
+
+export interface FormDTO {
+  id: string
+  shareToken: string
+  title: string
+  description: string
+  status: FormStatus
+  fields: Array<FormField>
+  settings: FormSettings
+  creatorId: number
+  creatorName: string
+  responseCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PublicFormDTO {
+  id: string
+  shareToken: string
+  title: string
+  description: string
+  status: FormStatus
+  fields: Array<FormField>
+  accessMode: AccessMode
+  requiresPassword: boolean
+  anonymous: boolean
+  maxResponses: number | null
+  deadlineAt: string | null
+  limitOnePerUser: boolean
+  successMessage: string
+  responseCount: number
+  acceptingResponses: boolean
+  closedReason?: 'not_published' | 'paused' | 'archived' | 'quota_reached' | 'deadline_passed' | null
+}
+
+export interface FormResponseDTO {
+  id: string
+  formId: string
+  answers: Record<string, unknown>
+  submitterId: number | null
+  submitterName: string
+  submitterAvatar?: string
+  isAnonymous: boolean
+  linkedTaskId: number | null
+  linkedProjectId: number | null
+  linkedTaskTitle?: string | null
+  submittedAt: string
+}
+
+export interface OptionStat {
+  option: string
+  count: number
+  percentage: number
+}
+
+export interface FieldStatDTO {
+  fieldId: string
+  title: string
+  type: FieldType
+  answeredCount: number
+  options?: Array<OptionStat>
+  average?: number
+  min?: number
+  max?: number
+  ratingMax?: number
+  ratingDistribution?: Array<{ score: number; count: number }>
+  recentValues?: Array<string>
+}
+
+export interface FormStatsDTO {
+  formId: string
+  title: string
+  status: FormStatus
+  totalResponses: number
+  todayResponses: number
+  trendDays: number
+  trend: Array<{ date: string; count: number }>
+  fields: Array<FieldStatDTO>
+}
+
+export interface AuthUser {
+  userid: number
+  nickname: string
+  email?: string
+  avatar?: string
+  isAdmin: boolean
+}
+
+export interface UserLite {
+  userid: number
+  nickname: string
+  email?: string
+  avatar?: string
+}
+
+export interface DooTaskProjectLite {
+  id: number
+  name: string
+  desc?: string
+  personal?: number
+}
+
+export interface FormTemplate {
+  key: string
+  category: string
+  title: { zh: string; en: string }
+  description: { zh: string; en: string }
+  defaultAccessMode: AccessMode
+  defaultAnonymous?: boolean
+  fields: Array<FormField>
+  successMessage: { zh: string; en: string }
+}

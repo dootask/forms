@@ -1,0 +1,712 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  ArrowLeft,
+  BarChart3,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Search,
+  Send,
+  Star,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react'
+import { formsApi } from '#/lib/api'
+import { useBackLayer } from '#/lib/back-intercept'
+import {
+  confirmAction,
+  openDooTaskTask,
+  pickDooTaskUsers,
+  showToast,
+} from '#/lib/dootask'
+import { holdDrawerCapsule } from '#/lib/host-layout'
+import { useLocale } from '#/lib/i18n'
+import type {
+  DooTaskProjectLite,
+  FormDTO,
+  FormResponseDTO,
+  FormStatsDTO,
+  UserLite,
+} from '#/lib/types'
+
+interface FormResponsesViewProps {
+  form: FormDTO
+  mode: 'responses' | 'analytics'
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function formatAnswerValue(val: unknown): string {
+  if (val === undefined || val === null || val === '') return '—'
+  if (Array.isArray(val)) return val.join('、')
+  return String(val)
+}
+
+export function FormResponsesView({ form, mode }: FormResponsesViewProps) {
+  const { t } = useLocale()
+  const [keyword, setKeyword] = useState('')
+  const [page, setPage] = useState(1)
+  const [responses, setResponses] = useState<Array<FormResponseDTO>>([])
+  const [total, setTotal] = useState(0)
+  const [loadingResp, setLoadingResp] = useState(false)
+  const [selected, setSelected] = useState<FormResponseDTO | null>(null)
+
+  const [trendDays, setTrendDays] = useState<7 | 14>(7)
+  const [stats, setStats] = useState<FormStatsDTO | null>(null)
+  const [loadingStats, setLoadingStats] = useState(false)
+
+  // 转任务状态
+  const [projects, setProjects] = useState<Array<DooTaskProjectLite>>([])
+  const [projectId, setProjectId] = useState<number>(0)
+  const [taskTitle, setTaskTitle] = useState('')
+  const [assignees, setAssignees] = useState<Array<UserLite>>([])
+  const [creatingTask, setCreatingTask] = useState(false)
+
+  useBackLayer(Boolean(selected), () => setSelected(null))
+
+  useEffect(() => {
+    if (!selected) return
+    return holdDrawerCapsule()
+  }, [selected])
+
+  const loadResponses = useCallback(async () => {
+    setLoadingResp(true)
+    try {
+      const res = await formsApi.listResponses(form.id, {
+        keyword,
+        page,
+        pageSize: 20,
+      })
+      setResponses(res.items)
+      setTotal(res.total)
+    } catch (err) {
+      await showToast('error', err instanceof Error ? err.message : '加载失败')
+    } finally {
+      setLoadingResp(false)
+    }
+  }, [form.id, keyword, page])
+
+  const loadStats = useCallback(async () => {
+    setLoadingStats(true)
+    try {
+      const res = await formsApi.getStats(form.id, trendDays)
+      setStats(res.stats)
+    } catch (err) {
+      await showToast('error', err instanceof Error ? err.message : '加载统计失败')
+    } finally {
+      setLoadingStats(false)
+    }
+  }, [form.id, trendDays])
+
+  useEffect(() => {
+    if (mode === 'responses') {
+      void loadResponses()
+    } else {
+      void loadStats()
+    }
+  }, [mode, loadResponses, loadStats])
+
+  const openDetail = async (resp: FormResponseDTO) => {
+    setSelected(resp)
+    setTaskTitle(`[${form.title}] ${resp.submitterName} 的提交`)
+    setAssignees([])
+    if (projects.length === 0) {
+      try {
+        const res = await formsApi.listProjects()
+        setProjects(res.items)
+        if (res.items.length > 0) setProjectId(res.items[0].id)
+      } catch {
+        // 脱离宿主或无项目权限时忽略
+      }
+    }
+  }
+
+  const handleDeleteResponse = async (resp: FormResponseDTO) => {
+    const ok = await confirmAction({
+      title: t('actionDelete'),
+      content: t('confirmDeleteResponse'),
+      okType: 'danger',
+    })
+    if (!ok) return
+    try {
+      await formsApi.deleteResponse(form.id, resp.id)
+      if (selected?.id === resp.id) setSelected(null)
+      await loadResponses()
+      await showToast('success', '已删除回复')
+    } catch (err) {
+      await showToast('error', err instanceof Error ? err.message : '删除失败')
+    }
+  }
+
+  const handleExportCsv = async () => {
+    try {
+      await formsApi.exportCsv(form.id, `${form.title}_responses.csv`)
+    } catch (err) {
+      await showToast('error', err instanceof Error ? err.message : '导出失败')
+    }
+  }
+
+  const handlePickAssignees = async () => {
+    const picked = await pickDooTaskUsers({
+      selected: assignees.map((u) => u.userid),
+      projectId: projectId || undefined,
+      max: 5,
+    })
+    if (picked) setAssignees(picked)
+  }
+
+  const handleCreateTask = async () => {
+    if (!selected || !projectId) {
+      await showToast('warning', t('selectProject'))
+      return
+    }
+    setCreatingTask(true)
+    try {
+      const res = await formsApi.convertResponseToTask(form.id, selected.id, {
+        projectId,
+        title: taskTitle.trim() || undefined,
+        ownerIds: assignees.map((u) => u.userid),
+      })
+      setSelected(res.response)
+      setResponses((prev) =>
+        prev.map((r) => (r.id === res.response.id ? res.response : r)),
+      )
+      await showToast('success', t('taskCreatedSuccess'))
+    } catch (err) {
+      await showToast('error', err instanceof Error ? err.message : '创建任务失败')
+    } finally {
+      setCreatingTask(false)
+    }
+  }
+
+  if (mode === 'analytics') {
+    if (loadingStats && !stats) {
+      return (
+        <div className="rounded-2xl bg-block p-10 text-center text-sm text-text-3">
+          {t('loading')}
+        </div>
+      )
+    }
+    if (!stats) return null
+
+    const maxTrend = Math.max(1, ...stats.trend.map((p) => p.count))
+
+    return (
+      <div className="space-y-4">
+        {/* KPI 卡片 */}
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-2xl bg-block p-4 md:p-5">
+            <div className="text-xs text-text-2">{t('statsTotal')}</div>
+            <div className="mt-1.5 text-2xl md:text-3xl font-bold text-foreground tabular-nums">
+              {stats.totalResponses}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-block p-4 md:p-5">
+            <div className="text-xs text-text-2">{t('statsToday')}</div>
+            <div className="mt-1.5 text-2xl md:text-3xl font-bold text-primary-text tabular-nums">
+              +{stats.todayResponses}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-block p-4 md:p-5">
+            <div className="text-xs text-text-2">{t('statsFields')}</div>
+            <div className="mt-1.5 text-2xl md:text-3xl font-bold text-foreground tabular-nums">
+              {stats.fields.length}
+            </div>
+          </div>
+        </div>
+
+        {/* 提交趋势图 */}
+        <div className="rounded-2xl bg-block p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <BarChart3 className="h-4 w-4 text-primary-text" />
+              <span>{t('statsTrend')}</span>
+            </div>
+            <div className="inline-flex rounded-xl bg-fill p-0.5 text-xs">
+              {([7, 14] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setTrendDays(d)}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                    trendDays === d
+                      ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
+                      : 'text-text-2'
+                  }`}
+                >
+                  {d === 7 ? t('days7') : t('days14')}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="h-44 flex items-end gap-1.5 md:gap-2.5 pt-4">
+            {stats.trend.map((pt) => {
+              const pct = Math.max(4, Math.round((pt.count / maxTrend) * 100))
+              return (
+                <div
+                  key={pt.date}
+                  className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full min-w-0"
+                >
+                  <span className="text-[11px] font-medium text-text-2 tabular-nums">
+                    {pt.count > 0 ? pt.count : ''}
+                  </span>
+                  <div className="w-full flex-1 flex items-end justify-center">
+                    <div
+                      className={`w-full max-w-[32px] rounded-t-lg transition-all ${
+                        pt.count > 0 ? 'bg-brand' : 'bg-fill'
+                      }`}
+                      style={{ height: `${pt.count > 0 ? pct : 6}%` }}
+                      title={`${pt.date}: ${pt.count}`}
+                    />
+                  </div>
+                  <span className="text-[10px] text-text-3 truncate max-w-full">
+                    {pt.date.slice(5)}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* 各题分布统计 */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {stats.fields.map((fs, idx) => (
+            <div key={fs.fieldId} className="rounded-2xl bg-block p-5 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-sm font-semibold leading-snug">
+                  <span className="mr-1.5 text-xs font-mono text-text-3">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  {fs.title}
+                </div>
+                <span className="shrink-0 rounded-full bg-fill px-2 py-0.5 text-[11px] text-text-2">
+                  {t('answeredCount', { n: fs.answeredCount })}
+                </span>
+              </div>
+
+              {fs.options ? (
+                <div className="space-y-2.5">
+                  {fs.options.map((opt) => (
+                    <div key={opt.option} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-foreground truncate pr-2">
+                          {opt.option}
+                        </span>
+                        <span className="text-text-2 shrink-0 tabular-nums">
+                          {opt.count} ({opt.percentage}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-fill">
+                        <div
+                          className="h-full rounded-full bg-brand transition-all"
+                          style={{ width: `${opt.percentage}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {fs.type === 'rating' ? (
+                <div className="space-y-3">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-2xl font-bold text-primary-text tabular-nums">
+                      {fs.average ?? 0}
+                    </span>
+                    <span className="text-xs text-text-2">
+                      / {fs.ratingMax ?? 5} · {t('avgScore')}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {(fs.ratingDistribution ?? []).map((rd) => {
+                      const pct =
+                        fs.answeredCount > 0
+                          ? Math.round((rd.count / fs.answeredCount) * 100)
+                          : 0
+                      return (
+                        <div
+                          key={rd.score}
+                          className="flex items-center gap-2 text-xs"
+                        >
+                          <span className="w-8 flex items-center gap-0.5 text-text-2 shrink-0">
+                            {rd.score}
+                            <Star className="h-3 w-3 text-brand fill-current" />
+                          </span>
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-fill">
+                            <div
+                              className="h-full rounded-full bg-brand"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="w-8 text-right text-text-2 tabular-nums">
+                            {rd.count}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              {fs.type === 'number' ? (
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-fill p-2.5">
+                    <div className="text-[11px] text-text-2">{t('avgScore')}</div>
+                    <div className="mt-0.5 text-base font-semibold tabular-nums">
+                      {fs.average ?? '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-fill p-2.5">
+                    <div className="text-[11px] text-text-2">Min</div>
+                    <div className="mt-0.5 text-base font-semibold tabular-nums">
+                      {fs.min ?? '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-fill p-2.5">
+                    <div className="text-[11px] text-text-2">Max</div>
+                    <div className="mt-0.5 text-base font-semibold tabular-nums">
+                      {fs.max ?? '—'}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {fs.recentValues ? (
+                <div className="space-y-1.5">
+                  {fs.recentValues.length === 0 ? (
+                    <div className="text-xs text-text-3">—</div>
+                  ) : (
+                    fs.recentValues.map((val, vIdx) => (
+                      <div
+                        key={vIdx}
+                        className="rounded-lg bg-fill px-3 py-2 text-xs text-foreground line-clamp-2"
+                      >
+                        {val}
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  // 回复列表视图
+  const previewFields = form.fields.slice(0, 3)
+  const totalPages = Math.max(1, Math.ceil(total / 20))
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-3" />
+          <input
+            type="text"
+            className="fm-input pl-9"
+            placeholder={t('searchResponsesPlaceholder')}
+            value={keyword}
+            onChange={(e) => {
+              setKeyword(e.target.value)
+              setPage(1)
+            }}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-fill-button px-3.5 text-xs font-medium text-foreground fm-hover-fill shrink-0"
+        >
+          <Download className="h-3.5 w-3.5" />
+          {t('exportCsv')}
+        </button>
+      </div>
+
+      {loadingResp && responses.length === 0 ? (
+        <div className="rounded-2xl bg-block p-10 text-center text-sm text-text-3">
+          {t('loading')}
+        </div>
+      ) : responses.length === 0 ? (
+        <div className="rounded-2xl bg-block p-10 text-center text-sm text-text-3">
+          {t('noResponsesYet')}
+        </div>
+      ) : (
+        <>
+          {/* 桌面端表格 */}
+          <div className="hidden md:block overflow-x-auto rounded-2xl bg-block">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-separator text-xs text-text-2">
+                  <th className="px-4 py-3 font-medium">{t('submitter')}</th>
+                  <th className="px-4 py-3 font-medium">{t('submittedAt')}</th>
+                  {previewFields.map((f) => (
+                    <th key={f.id} className="px-4 py-3 font-medium max-w-[180px] truncate">
+                      {f.title}
+                    </th>
+                  ))}
+                  <th className="px-4 py-3 font-medium">{t('linkedTask')}</th>
+                  <th className="px-4 py-3 font-medium text-right" />
+                </tr>
+              </thead>
+              <tbody>
+                {responses.map((resp) => (
+                  <tr
+                    key={resp.id}
+                    onClick={() => void openDetail(resp)}
+                    className="border-b border-separator last:border-0 cursor-pointer fm-hover-fill"
+                  >
+                    <td className="px-4 py-3 font-medium whitespace-nowrap">
+                      {resp.submitterName}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-text-2 whitespace-nowrap tabular-nums">
+                      {formatDateTime(resp.submittedAt)}
+                    </td>
+                    {previewFields.map((f) => (
+                      <td
+                        key={f.id}
+                        className="px-4 py-3 text-xs text-foreground max-w-[200px] truncate"
+                      >
+                        {formatAnswerValue(resp.answers[f.id])}
+                      </td>
+                    ))}
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {resp.linkedTaskId ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void openDooTaskTask(resp.linkedTaskId!)
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary-text"
+                        >
+                          #{resp.linkedTaskId}
+                          <ExternalLink className="h-3 w-3" />
+                        </button>
+                      ) : (
+                        <span className="text-xs text-text-3">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void handleDeleteResponse(resp)
+                        }}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-text-3 hover:text-danger-text fm-hover-fill"
+                        title={t('actionDelete')}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* 窄屏卡片列表 (< 768px) */}
+          <div className="space-y-2.5 md:hidden">
+            {responses.map((resp) => (
+              <div
+                key={resp.id}
+                onClick={() => void openDetail(resp)}
+                className="rounded-2xl bg-block p-4 space-y-2 cursor-pointer"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-sm">{resp.submitterName}</span>
+                  <span className="text-xs text-text-3 tabular-nums">
+                    {formatDateTime(resp.submittedAt)}
+                  </span>
+                </div>
+                <div className="space-y-1 text-xs text-text-2">
+                  {previewFields.slice(0, 2).map((f) => (
+                    <div key={f.id} className="truncate">
+                      <span className="text-text-3">{f.title}：</span>
+                      <span className="text-foreground">
+                        {formatAnswerValue(resp.answers[f.id])}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                {resp.linkedTaskId ? (
+                  <div className="pt-1">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs text-primary-text">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Task #{resp.linkedTaskId}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          {totalPages > 1 ? (
+            <div className="flex items-center justify-center gap-2 pt-1 text-xs">
+              <button
+                type="button"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-lg bg-block px-3 py-1.5 text-text-2 disabled:opacity-40"
+              >
+                上一页
+              </button>
+              <span className="text-text-2 tabular-nums">
+                {page} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="rounded-lg bg-block px-3 py-1.5 text-text-2 disabled:opacity-40"
+              >
+                下一页
+              </button>
+            </div>
+          ) : null}
+        </>
+      )}
+
+      {/* 回复详情与一键转任务抽屉 */}
+      {selected ? (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-mask"
+          onClick={() => setSelected(null)}
+        >
+          <div
+            className="flex h-full w-full max-w-lg flex-col bg-surface shadow-[var(--drawer-shadow)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="fm-drawer-header border-b border-separator">
+              <button
+                type="button"
+                onClick={() => setSelected(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill"
+                aria-label="Close"
+              >
+                <ArrowLeft className="h-4 w-4 md:hidden" />
+                <X className="h-4 w-4 hidden md:block" />
+              </button>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold truncate">
+                  {t('responseDetail')}
+                </div>
+                <div className="text-xs text-text-2 truncate">
+                  {selected.submitterName} · {formatDateTime(selected.submittedAt)}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 md:p-5 space-y-4 fm-safe-bottom">
+              {/* 题目答案 */}
+              <div className="space-y-3">
+                {form.fields.map((f, idx) => (
+                  <div key={f.id} className="rounded-xl bg-block-2 p-3.5 space-y-1">
+                    <div className="text-xs text-text-2">
+                      {idx + 1}. {f.title}
+                    </div>
+                    <div className="text-sm text-foreground whitespace-pre-wrap break-words">
+                      {formatAnswerValue(selected.answers[f.id])}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* 一键转 DooTask 任务 */}
+              <div className="rounded-2xl bg-block-2 p-4 space-y-3 border border-separator">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-foreground">
+                    {t('convertToTask')}
+                  </span>
+                  {selected.linkedTaskId ? (
+                    <button
+                      type="button"
+                      onClick={() => void openDooTaskTask(selected.linkedTaskId!)}
+                      className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-text"
+                    >
+                      {t('openLinkedTask')} (#{selected.linkedTaskId})
+                      <ExternalLink className="h-3 w-3" />
+                    </button>
+                  ) : null}
+                </div>
+
+                {!selected.linkedTaskId ? (
+                  <div className="space-y-2.5">
+                    <div className="space-y-1">
+                      <label className="text-xs text-text-2">
+                        {t('selectProject')}
+                      </label>
+                      <select
+                        className="fm-input"
+                        value={projectId}
+                        onChange={(e) => setProjectId(Number(e.target.value))}
+                      >
+                        {projects.length === 0 ? (
+                          <option value={0}>暂无可用项目</option>
+                        ) : (
+                          projects.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-xs text-text-2">
+                        {t('taskTitleLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        className="fm-input"
+                        value={taskTitle}
+                        onChange={(e) => setTaskTitle(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs text-text-2">
+                        {t('taskAssigneesLabel')}:{' '}
+                        {assignees.length > 0
+                          ? assignees.map((u) => u.nickname).join('、')
+                          : '默认当前用户'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handlePickAssignees}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+                      >
+                        <Users className="h-3.5 w-3.5" />
+                        {t('pickUsers')}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={creatingTask || !projectId}
+                      onClick={handleCreateTask}
+                      className="w-full inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-brand text-sm font-medium text-white fm-hover-primary disabled:opacity-50"
+                    >
+                      <Send className="h-4 w-4" />
+                      {creatingTask ? t('creatingTask') : t('createTaskBtn')}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}

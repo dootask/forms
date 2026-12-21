@@ -1,0 +1,812 @@
+import { useState } from 'react'
+import {
+  AlignLeft,
+  ArrowDown,
+  ArrowUp,
+  Calendar,
+  CheckSquare,
+  ChevronDown,
+  Copy,
+  Eye,
+  GitBranch,
+  Hash,
+  ListChecks,
+  Mail,
+  Monitor,
+  Phone,
+  Plus,
+  Smartphone,
+  Star,
+  Trash2,
+  Type,
+  Users,
+} from 'lucide-react'
+import { FormRenderer } from '#/components/FormRenderer'
+import { pickDooTaskUsers, showToast } from '#/lib/dootask'
+import { useLocale } from '#/lib/i18n'
+import type {
+  AccessMode,
+  FieldType,
+  FormField,
+  FormSettings,
+} from '#/lib/types'
+
+interface FormDesignerProps {
+  title: string
+  description: string
+  fields: Array<FormField>
+  settings: FormSettings
+  mode: 'design' | 'settings'
+  onTitleChange: (v: string) => void
+  onDescriptionChange: (v: string) => void
+  onFieldsChange: (next: Array<FormField>) => void
+  onSettingsChange: (next: FormSettings) => void
+}
+
+const FIELD_PALETTE: Array<{
+  type: FieldType
+  labelKey: string
+  icon: typeof Type
+}> = [
+  { type: 'text', labelKey: 'fieldText', icon: Type },
+  { type: 'textarea', labelKey: 'fieldTextarea', icon: AlignLeft },
+  { type: 'radio', labelKey: 'fieldRadio', icon: ListChecks },
+  { type: 'checkbox', labelKey: 'fieldCheckbox', icon: CheckSquare },
+  { type: 'select', labelKey: 'fieldSelect', icon: ChevronDown },
+  { type: 'number', labelKey: 'fieldNumber', icon: Hash },
+  { type: 'rating', labelKey: 'fieldRating', icon: Star },
+  { type: 'date', labelKey: 'fieldDate', icon: Calendar },
+  { type: 'email', labelKey: 'fieldEmail', icon: Mail },
+  { type: 'phone', labelKey: 'fieldPhone', icon: Phone },
+]
+
+function makeFieldId(): string {
+  return `f_${Math.random().toString(36).slice(2, 9)}`
+}
+
+export function FormDesigner({
+  title,
+  description,
+  fields,
+  settings,
+  mode,
+  onTitleChange,
+  onDescriptionChange,
+  onFieldsChange,
+  onSettingsChange,
+}: FormDesignerProps) {
+  const { t } = useLocale()
+  const [previewing, setPreviewing] = useState(false)
+  const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop')
+  const [previewAnswers, setPreviewAnswers] = useState<Record<string, unknown>>({})
+  const [expandedConditionId, setExpandedConditionId] = useState<string | null>(null)
+
+  const addField = (type: FieldType) => {
+    const labelItem = FIELD_PALETTE.find((p) => p.type === type)
+    const defaultTitle = labelItem ? t(labelItem.labelKey) : type
+    const field: FormField = {
+      id: makeFieldId(),
+      type,
+      title: defaultTitle,
+      description: '',
+      placeholder: '',
+      required: false,
+      options:
+        type === 'radio' || type === 'checkbox' || type === 'select'
+          ? ['选项 1', '选项 2']
+          : undefined,
+      ratingMax: type === 'rating' ? 5 : undefined,
+      condition: null,
+    }
+    onFieldsChange([...fields, field])
+  }
+
+  const updateField = (idx: number, patch: Partial<FormField>) => {
+    const next = fields.map((f, i) => (i === idx ? { ...f, ...patch } : f))
+    onFieldsChange(next)
+  }
+
+  const moveField = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir
+    if (target < 0 || target >= fields.length) return
+    const next = [...fields]
+    const [item] = next.splice(idx, 1)
+    next.splice(target, 0, item)
+    onFieldsChange(next)
+  }
+
+  const duplicateField = (idx: number) => {
+    const src = fields[idx]
+    const copy: FormField = {
+      ...src,
+      id: makeFieldId(),
+      title: `${src.title} (副本)`,
+      options: src.options ? [...src.options] : undefined,
+      condition: src.condition ? { ...src.condition } : null,
+    }
+    const next = [...fields]
+    next.splice(idx + 1, 0, copy)
+    onFieldsChange(next)
+  }
+
+  const removeField = (idx: number) => {
+    const removed = fields[idx]
+    const next = fields
+      .filter((_, i) => i !== idx)
+      .map((f) =>
+        f.condition?.fieldId === removed.id ? { ...f, condition: null } : f,
+      )
+    onFieldsChange(next)
+  }
+
+  if (mode === 'settings') {
+    const accessOptions: Array<{
+      value: AccessMode
+      title: string
+      desc: string
+    }> = [
+      {
+        value: 'public',
+        title: t('accessPublic'),
+        desc: t('settingsAccessPublicDesc'),
+      },
+      {
+        value: 'internal',
+        title: t('accessInternal'),
+        desc: t('settingsAccessInternalDesc'),
+      },
+      {
+        value: 'password',
+        title: t('accessPassword'),
+        desc: t('settingsAccessPasswordDesc'),
+      },
+    ]
+
+    const handlePickNotifyUsers = async () => {
+      const picked = await pickDooTaskUsers({
+        selected: settings.notifyUserIds ?? [],
+        max: 10,
+      })
+      if (!picked) {
+        await showToast('info', '请在 DooTask 内使用选人器，或在下方直接输入用户 ID')
+        return
+      }
+      onSettingsChange({
+        ...settings,
+        notifyUserIds: picked.map((u) => u.userid),
+      })
+    }
+
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="rounded-2xl bg-block p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-foreground">
+            {t('settingsAccessMode')}
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            {accessOptions.map((opt) => {
+              const active = settings.accessMode === opt.value
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() =>
+                    onSettingsChange({ ...settings, accessMode: opt.value })
+                  }
+                  className={`rounded-xl p-3.5 text-left transition-colors border ${
+                    active
+                      ? 'bg-primary-soft border-brand text-primary-text'
+                      : 'bg-fill border-transparent text-foreground fm-hover-fill'
+                  }`}
+                >
+                  <div className="text-sm font-semibold">{opt.title}</div>
+                  <div className="mt-1 text-xs text-text-2 leading-relaxed">
+                    {opt.desc}
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+
+          {settings.accessMode === 'internal' ? (
+            <div className="flex items-center justify-between gap-4 pt-2 border-t border-separator">
+              <div>
+                <div className="text-sm font-medium">{t('settingsAnonymous')}</div>
+                <div className="text-xs text-text-2">{t('settingsAnonymousDesc')}</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.anonymous}
+                onClick={() =>
+                  onSettingsChange({ ...settings, anonymous: !settings.anonymous })
+                }
+                className="fm-switch"
+              />
+            </div>
+          ) : null}
+
+          {settings.accessMode === 'password' ? (
+            <div className="space-y-1.5 pt-2 border-t border-separator">
+              <label className="text-xs font-medium text-text-2">
+                {t('settingsPassword')}
+              </label>
+              <input
+                type="text"
+                className="fm-input max-w-xs"
+                placeholder={t('settingsPasswordPlaceholder')}
+                value={settings.accessPassword ?? ''}
+                onChange={(e) =>
+                  onSettingsChange({ ...settings, accessPassword: e.target.value })
+                }
+              />
+            </div>
+          ) : null}
+        </div>
+
+        <div className="rounded-2xl bg-block p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-text-2">
+                {t('settingsMaxResponses')}
+              </label>
+              <input
+                type="number"
+                min={1}
+                className="fm-input"
+                placeholder={t('settingsMaxResponsesPlaceholder')}
+                value={settings.maxResponses ?? ''}
+                onChange={(e) => {
+                  const n = Number.parseInt(e.target.value, 10)
+                  onSettingsChange({
+                    ...settings,
+                    maxResponses: Number.isInteger(n) && n > 0 ? n : null,
+                  })
+                }}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-text-2">
+                {t('settingsDeadline')}
+              </label>
+              <input
+                type="datetime-local"
+                className="fm-input"
+                value={settings.deadlineAt ? settings.deadlineAt.slice(0, 16) : ''}
+                onChange={(e) =>
+                  onSettingsChange({
+                    ...settings,
+                    deadlineAt: e.target.value
+                      ? new Date(e.target.value).toISOString()
+                      : null,
+                  })
+                }
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 pt-2 border-t border-separator">
+            <div>
+              <div className="text-sm font-medium">{t('settingsLimitOne')}</div>
+              <div className="text-xs text-text-2">{t('settingsLimitOneDesc')}</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.limitOnePerUser}
+              onClick={() =>
+                onSettingsChange({
+                  ...settings,
+                  limitOnePerUser: !settings.limitOnePerUser,
+                })
+              }
+              className="fm-switch"
+            />
+          </div>
+
+          <div className="space-y-1.5 pt-2 border-t border-separator">
+            <label className="text-xs font-medium text-text-2">
+              {t('settingsSuccessMsg')}
+            </label>
+            <textarea
+              className="fm-textarea"
+              placeholder={t('settingsSuccessMsgPlaceholder')}
+              value={settings.successMessage ?? ''}
+              onChange={(e) =>
+                onSettingsChange({ ...settings, successMessage: e.target.value })
+              }
+            />
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-separator">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-medium">{t('settingsNotifyUsers')}</div>
+                <div className="text-xs text-text-2">
+                  {t('settingsNotifyUsersDesc')}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePickNotifyUsers}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill"
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  {t('pickUsers')}
+                </button>
+                {(settings.notifyUserIds?.length ?? 0) > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSettingsChange({ ...settings, notifyUserIds: [] })
+                    }
+                    className="h-8 rounded-lg px-2.5 text-xs text-text-2 fm-hover-fill"
+                  >
+                    {t('clearUsers')}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            {(settings.notifyUserIds?.length ?? 0) > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {settings.notifyUserIds!.map((uid) => (
+                  <span
+                    key={uid}
+                    className="rounded-full bg-primary-soft px-2.5 py-0.5 text-xs text-primary-text"
+                  >
+                    UID #{uid}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (previewing) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-block px-4 py-2.5">
+          <div className="inline-flex items-center rounded-xl bg-fill p-1">
+            <button
+              type="button"
+              onClick={() => setPreviewDevice('desktop')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                previewDevice === 'desktop'
+                  ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
+                  : 'text-text-2'
+              }`}
+            >
+              <Monitor className="h-3.5 w-3.5" />
+              {t('desktopPreview')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewDevice('mobile')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                previewDevice === 'mobile'
+                  ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
+                  : 'text-text-2'
+              }`}
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              {t('mobilePreview')}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPreviewing(false)}
+            className="h-8 rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill"
+          >
+            {t('exitPreview')}
+          </button>
+        </div>
+
+        <div
+          className={`mx-auto transition-all ${
+            previewDevice === 'mobile'
+              ? 'max-w-[390px] rounded-[28px] border-4 border-separator bg-canvas p-3'
+              : 'max-w-2xl'
+          }`}
+        >
+          <FormRenderer
+            title={title}
+            description={description}
+            fields={fields}
+            answers={previewAnswers}
+            onChange={(fid, v) =>
+              setPreviewAnswers((prev) => ({ ...prev, [fid]: v }))
+            }
+          />
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-4 items-start">
+      {/* 左侧题型面板 */}
+      <div className="rounded-2xl bg-block p-3.5 lg:sticky lg:top-4 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-text-2">
+            {t('addFieldTitle')}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setPreviewAnswers({})
+              setPreviewing(true)
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-text"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {t('preview')}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-2 gap-1.5">
+          {FIELD_PALETTE.map((item) => {
+            const Icon = item.icon
+            return (
+              <button
+                key={item.type}
+                type="button"
+                onClick={() => addField(item.type)}
+                className="flex items-center gap-1.5 rounded-xl bg-fill px-2.5 py-2 text-xs font-medium text-foreground fm-hover-fill text-left"
+              >
+                <Icon className="h-3.5 w-3.5 text-primary-text shrink-0" />
+                <span className="truncate">{t(item.labelKey)}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* 中间设计画布 */}
+      <div className="space-y-3 min-w-0">
+        <div className="rounded-2xl bg-block p-5 space-y-3">
+          <div className="h-1.5 w-14 rounded-full bg-brand" />
+          <input
+            type="text"
+            className="fm-input text-base font-semibold"
+            placeholder={t('formTitlePlaceholder')}
+            value={title}
+            onChange={(e) => onTitleChange(e.target.value)}
+          />
+          <textarea
+            className="fm-textarea min-h-[64px]"
+            placeholder={t('formDescPlaceholder')}
+            value={description}
+            onChange={(e) => onDescriptionChange(e.target.value)}
+          />
+        </div>
+
+        {fields.length === 0 ? (
+          <div className="rounded-2xl bg-block p-10 text-center text-sm text-text-3">
+            {t('noFieldsYet')}
+          </div>
+        ) : (
+          fields.map((field, idx) => {
+            const precedingFields = fields
+              .slice(0, idx)
+              .filter(
+                (f) =>
+                  f.type === 'radio' ||
+                  f.type === 'select' ||
+                  f.type === 'checkbox' ||
+                  f.type === 'text',
+              )
+            const condOpen =
+              expandedConditionId === field.id || Boolean(field.condition?.fieldId)
+            const triggerField = precedingFields.find(
+              (f) => f.id === field.condition?.fieldId,
+            )
+
+            return (
+              <div
+                key={field.id}
+                className="rounded-2xl bg-block p-4 md:p-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-md bg-primary-soft px-1.5 text-xs font-mono font-semibold text-primary-text">
+                      {idx + 1}
+                    </span>
+                    <span className="rounded-md bg-fill px-2 py-0.5 text-xs text-text-2">
+                      {t(
+                        FIELD_PALETTE.find((p) => p.type === field.type)
+                          ?.labelKey ?? 'fieldText',
+                      )}
+                    </span>
+                    {field.condition?.fieldId ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-info-soft px-2 py-0.5 text-[11px] text-info-text">
+                        <GitBranch className="h-3 w-3" />
+                        {t('conditionLogic')}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => moveField(idx, -1)}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill disabled:opacity-35"
+                      title="Move up"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === fields.length - 1}
+                      onClick={() => moveField(idx, 1)}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill disabled:opacity-35"
+                      title="Move down"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => duplicateField(idx)}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill"
+                      title={t('actionDuplicate')}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeField(idx)}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg bg-danger-soft text-danger-text"
+                      title={t('actionDelete')}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    className="fm-input font-medium"
+                    placeholder={t('fieldTitlePlaceholder')}
+                    value={field.title}
+                    onChange={(e) => updateField(idx, { title: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    className="fm-input"
+                    placeholder={t('fieldDescPlaceholder')}
+                    value={field.description ?? ''}
+                    onChange={(e) =>
+                      updateField(idx, { description: e.target.value })
+                    }
+                  />
+                </div>
+
+                {field.type === 'text' ||
+                field.type === 'textarea' ||
+                field.type === 'number' ||
+                field.type === 'email' ||
+                field.type === 'phone' ? (
+                  <input
+                    type="text"
+                    className="fm-input text-xs"
+                    placeholder={t('fieldPlaceholderLabel')}
+                    value={field.placeholder ?? ''}
+                    onChange={(e) =>
+                      updateField(idx, { placeholder: e.target.value })
+                    }
+                  />
+                ) : null}
+
+                {field.type === 'radio' ||
+                field.type === 'checkbox' ||
+                field.type === 'select' ? (
+                  <div className="space-y-2 rounded-xl bg-block-2 p-3">
+                    {(field.options ?? []).map((opt, optIdx) => (
+                      <div key={optIdx} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          className="fm-input flex-1 h-8 text-xs"
+                          value={opt}
+                          onChange={(e) => {
+                            const nextOpts = [...(field.options ?? [])]
+                            nextOpts[optIdx] = e.target.value
+                            updateField(idx, { options: nextOpts })
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={(field.options?.length ?? 0) <= 1}
+                          onClick={() => {
+                            const nextOpts = (field.options ?? []).filter(
+                              (_, i) => i !== optIdx,
+                            )
+                            updateField(idx, { options: nextOpts })
+                          }}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-3 fm-hover-fill disabled:opacity-35"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateField(idx, {
+                          options: [
+                            ...(field.options ?? []),
+                            `选项 ${(field.options?.length ?? 0) + 1}`,
+                          ],
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-fill-button px-2.5 py-1.5 text-xs font-medium text-foreground fm-hover-fill"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t('addOption')}
+                    </button>
+                  </div>
+                ) : null}
+
+                {field.type === 'rating' ? (
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="text-text-2">{t('ratingScale')}:</span>
+                    {([5, 10] as const).map((max) => (
+                      <button
+                        key={max}
+                        type="button"
+                        onClick={() => updateField(idx, { ratingMax: max })}
+                        className={`rounded-lg px-2.5 py-1 font-medium ${
+                          (field.ratingMax ?? 5) === max
+                            ? 'bg-primary-soft text-primary-text'
+                            : 'bg-fill text-text-2'
+                        }`}
+                      >
+                        {max === 5 ? t('rating5') : t('rating10')}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-separator">
+                  <div className="flex items-center gap-3">
+                    <label className="inline-flex items-center gap-2 text-xs text-text-2 cursor-pointer">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={field.required}
+                        onClick={() =>
+                          updateField(idx, { required: !field.required })
+                        }
+                        className="fm-switch"
+                      />
+                      <span>{t('required')}</span>
+                    </label>
+
+                    {precedingFields.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedConditionId(
+                            condOpen && !field.condition?.fieldId
+                              ? null
+                              : field.id,
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-fill px-2.5 py-1 text-xs text-text-2 fm-hover-fill"
+                      >
+                        <GitBranch className="h-3.5 w-3.5" />
+                        {t('conditionLogic')}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {condOpen && precedingFields.length > 0 ? (
+                  <div className="rounded-xl bg-block-2 p-3 space-y-2">
+                    <div className="text-xs font-medium text-text-2">
+                      {t('conditionLogic')}
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                      <select
+                        className="fm-input h-8 text-xs"
+                        value={field.condition?.fieldId ?? ''}
+                        onChange={(e) => {
+                          const fid = e.target.value
+                          if (!fid) {
+                            updateField(idx, { condition: null })
+                            setExpandedConditionId(null)
+                          } else {
+                            const target = precedingFields.find((f) => f.id === fid)
+                            updateField(idx, {
+                              condition: {
+                                fieldId: fid,
+                                operator: 'equals',
+                                value: target?.options?.[0] ?? '',
+                              },
+                            })
+                          }
+                        }}
+                      >
+                        <option value="">{t('conditionNone')}</option>
+                        {precedingFields.map((pf) => (
+                          <option key={pf.id} value={pf.id}>
+                            {t('conditionWhen')}「{pf.title}」
+                          </option>
+                        ))}
+                      </select>
+
+                      {field.condition?.fieldId ? (
+                        <>
+                          <select
+                            className="fm-input h-8 text-xs"
+                            value={field.condition.operator}
+                            onChange={(e) =>
+                              updateField(idx, {
+                                condition: {
+                                  ...field.condition!,
+                                  operator: e.target.value as
+                                    | 'equals'
+                                    | 'not_equals'
+                                    | 'includes',
+                                },
+                              })
+                            }
+                          >
+                            <option value="equals">{t('conditionEquals')}</option>
+                            <option value="not_equals">
+                              {t('conditionNotEquals')}
+                            </option>
+                            <option value="includes">{t('conditionIncludes')}</option>
+                          </select>
+
+                          {triggerField?.options && triggerField.options.length > 0 ? (
+                            <select
+                              className="fm-input h-8 text-xs"
+                              value={field.condition.value}
+                              onChange={(e) =>
+                                updateField(idx, {
+                                  condition: {
+                                    ...field.condition!,
+                                    value: e.target.value,
+                                  },
+                                })
+                              }
+                            >
+                              {triggerField.options.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              className="fm-input h-8 text-xs"
+                              placeholder={t('conditionValuePlaceholder')}
+                              value={field.condition.value}
+                              onChange={(e) =>
+                                updateField(idx, {
+                                  condition: {
+                                    ...field.condition!,
+                                    value: e.target.value,
+                                  },
+                                })
+                              }
+                            />
+                          )}
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
