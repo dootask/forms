@@ -55,11 +55,16 @@ export function SignaturePad({ value, disabled, onChange }: SignaturePadProps) {
   }
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.preventDefault()
     if (disabled) return
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
-    canvas.setPointerCapture(e.pointerId)
+    try {
+      canvas.setPointerCapture(e.pointerId)
+    } catch {
+      // ignore
+    }
     drawingRef.current = true
     const pt = getPoint(e)
     ctx.beginPath()
@@ -72,6 +77,7 @@ export function SignaturePad({ value, disabled, onChange }: SignaturePadProps) {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!drawingRef.current || disabled) return
+    e.preventDefault()
     const ctx = canvasRef.current?.getContext('2d')
     if (!ctx) return
     const pt = getPoint(e)
@@ -100,36 +106,55 @@ export function SignaturePad({ value, disabled, onChange }: SignaturePadProps) {
   }
 
   return (
-    <div className="space-y-2">
-      <div className="relative overflow-hidden rounded-xl border border-separator bg-white">
+    <div
+      className="space-y-1.5 select-none"
+      style={{
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
+      }}
+    >
+      <div className="relative overflow-hidden rounded-xl border border-separator bg-white select-none">
         <canvas
           ref={canvasRef}
-          className="block h-[160px] w-full touch-none cursor-crosshair"
+          className="block h-[160px] w-full touch-none cursor-crosshair select-none"
+          style={{
+            touchAction: 'none',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitTouchCallout: 'none',
+          }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={finishStroke}
           onPointerCancel={finishStroke}
+          onMouseDown={(e) => e.preventDefault()}
+          onDoubleClick={(e) => e.preventDefault()}
         />
         {!hasStroke ? (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-neutral-400">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-neutral-400 select-none">
             {t('signatureHint')}
           </div>
         ) : null}
       </div>
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-text-3">
-          {hasStroke ? t('signedLabel') : t('signatureHint')}
+
+      {/* 固定高度底部栏，落笔前后高度 0px 抖动 */}
+      <div className="flex h-8 min-h-8 items-center justify-between text-xs">
+        <span className="text-primary-text font-medium">
+          {hasStroke ? t('signedLabel') : ''}
         </span>
-        {hasStroke && !disabled ? (
-          <button
-            type="button"
-            onClick={handleClear}
-            className="inline-flex items-center gap-1 rounded-lg bg-fill px-2.5 py-1 text-xs text-text-2 fm-hover-fill"
-          >
-            <Eraser className="h-3.5 w-3.5" />
-            {t('signatureClear')}
-          </button>
-        ) : null}
+        <button
+          type="button"
+          tabIndex={hasStroke && !disabled ? 0 : -1}
+          aria-hidden={!hasStroke || disabled}
+          onClick={handleClear}
+          className={`inline-flex h-7 items-center gap-1 rounded-lg bg-fill px-2.5 text-xs text-text-2 fm-hover-fill ${
+            hasStroke && !disabled ? '' : 'invisible pointer-events-none'
+          }`}
+        >
+          <Eraser className="h-3.5 w-3.5" />
+          {t('signatureClear')}
+        </button>
       </div>
     </div>
   )

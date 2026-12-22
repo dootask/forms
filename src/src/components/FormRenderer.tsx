@@ -141,7 +141,7 @@ export function FormRenderer({
           return (
             <div
               key={field.id}
-              className="rounded-2xl bg-block p-5 space-y-3"
+              className="rounded-2xl bg-block p-5 space-y-3 min-w-0 overflow-hidden"
             >
               <div>
                 <div className="flex items-start gap-1.5 text-[15px] font-medium text-foreground">
@@ -162,7 +162,7 @@ export function FormRenderer({
                 ) : null}
               </div>
 
-              <div className="pl-0 md:pl-6">
+              <div className="pl-0 md:pl-6 min-w-0">
                 {field.type === 'text' ? (
                   <input
                     type="text"
@@ -271,21 +271,23 @@ export function FormRenderer({
                       return (
                         <label
                           key={opt}
-                          className={`flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
+                          className={`flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm leading-5 transition-colors cursor-pointer ${
                             checked
                               ? 'bg-primary-soft text-primary-text font-medium'
                               : 'bg-fill text-foreground fm-hover-fill'
                           }`}
                         >
-                          <input
-                            type="radio"
-                            name={field.id}
-                            disabled={disabled}
-                            checked={checked}
-                            onChange={() => onChange(field.id, opt)}
-                            className="accent-brand h-4 w-4"
-                          />
-                          <span>{opt}</span>
+                          <span className="inline-flex h-5 shrink-0 items-center">
+                            <input
+                              type="radio"
+                              name={field.id}
+                              disabled={disabled}
+                              checked={checked}
+                              onChange={() => onChange(field.id, opt)}
+                              className="accent-brand h-4 w-4"
+                            />
+                          </span>
+                          <span className="min-w-0 break-words">{opt}</span>
                         </label>
                       )
                     })}
@@ -297,15 +299,17 @@ export function FormRenderer({
                             : 'bg-fill text-foreground fm-hover-fill'
                         }`}
                       >
-                        <label className="flex items-center gap-2.5 text-sm cursor-pointer">
-                          <input
-                            type="radio"
-                            name={field.id}
-                            disabled={disabled}
-                            checked={isOtherOptionValue(val)}
-                            onChange={() => onChange(field.id, makeOtherOptionValue(''))}
-                            className="accent-brand h-4 w-4"
-                          />
+                        <label className="flex items-start gap-2.5 text-sm leading-5 cursor-pointer">
+                          <span className="inline-flex h-5 shrink-0 items-center">
+                            <input
+                              type="radio"
+                              name={field.id}
+                              disabled={disabled}
+                              checked={isOtherOptionValue(val)}
+                              onChange={() => onChange(field.id, makeOtherOptionValue(''))}
+                              className="accent-brand h-4 w-4"
+                            />
+                          </span>
                           <span className={isOtherOptionValue(val) ? 'font-medium' : ''}>
                             {t('otherOption')}
                           </span>
@@ -340,25 +344,27 @@ export function FormRenderer({
                             return (
                               <label
                                 key={opt}
-                                className={`flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
+                                className={`flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm leading-5 transition-colors cursor-pointer ${
                                   checked
                                     ? 'bg-primary-soft text-primary-text font-medium'
                                     : 'bg-fill text-foreground fm-hover-fill'
                                 }`}
                               >
-                                <input
-                                  type="checkbox"
-                                  disabled={disabled}
-                                  checked={checked}
-                                  onChange={() => {
-                                    const next = checked
-                                      ? arr.filter((x) => x !== opt)
-                                      : [...arr, opt]
-                                    onChange(field.id, next)
-                                  }}
-                                  className="accent-brand h-4 w-4"
-                                />
-                                <span>{opt}</span>
+                                <span className="inline-flex h-5 shrink-0 items-center">
+                                  <input
+                                    type="checkbox"
+                                    disabled={disabled}
+                                    checked={checked}
+                                    onChange={() => {
+                                      const next = checked
+                                        ? arr.filter((x) => x !== opt)
+                                        : [...arr, opt]
+                                      onChange(field.id, next)
+                                    }}
+                                    className="accent-brand h-4 w-4"
+                                  />
+                                </span>
+                                <span className="min-w-0 break-words">{opt}</span>
                               </label>
                             )
                           })}
@@ -370,19 +376,21 @@ export function FormRenderer({
                                   : 'bg-fill text-foreground fm-hover-fill'
                               }`}
                             >
-                              <label className="flex items-center gap-2.5 text-sm cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  disabled={disabled}
-                                  checked={hasOther}
-                                  onChange={() => {
-                                    const next = hasOther
-                                      ? arr.filter((x) => !isOtherOptionValue(x))
-                                      : [...arr, makeOtherOptionValue('')]
-                                    onChange(field.id, next)
-                                  }}
-                                  className="accent-brand h-4 w-4"
-                                />
+                              <label className="flex items-start gap-2.5 text-sm leading-5 cursor-pointer">
+                                <span className="inline-flex h-5 shrink-0 items-center">
+                                  <input
+                                    type="checkbox"
+                                    disabled={disabled}
+                                    checked={hasOther}
+                                    onChange={() => {
+                                      const next = hasOther
+                                        ? arr.filter((x) => !isOtherOptionValue(x))
+                                        : [...arr, makeOtherOptionValue('')]
+                                      onChange(field.id, next)
+                                    }}
+                                    className="accent-brand h-4 w-4"
+                                  />
+                                </span>
                                 <span className={hasOther ? 'font-medium' : ''}>
                                   {t('otherOption')}
                                 </span>
@@ -454,20 +462,22 @@ export function FormRenderer({
 
                 {field.type === 'consent' ? (
                   <label
-                    className={`flex items-start gap-2.5 rounded-xl px-3.5 py-3 text-sm transition-colors cursor-pointer ${
+                    className={`flex items-start gap-2.5 rounded-xl px-3.5 py-3 text-sm leading-5 transition-colors cursor-pointer ${
                       val === true
                         ? 'bg-primary-soft text-primary-text font-medium'
                         : 'bg-fill text-foreground fm-hover-fill'
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={val === true}
-                      onChange={(e) => onChange(field.id, e.target.checked)}
-                      className="accent-brand h-4 w-4 mt-0.5 shrink-0"
-                    />
-                    <span className="leading-relaxed">
+                    <span className="inline-flex h-5 shrink-0 items-center">
+                      <input
+                        type="checkbox"
+                        disabled={disabled}
+                        checked={val === true}
+                        onChange={(e) => onChange(field.id, e.target.checked)}
+                        className="accent-brand h-4 w-4"
+                      />
+                    </span>
+                    <span className="min-w-0 break-words">
                       {field.consentText || field.title}
                     </span>
                   </label>

@@ -313,6 +313,32 @@
   padding-left: 36px;
 }
 
+/* iOS WebKit date / datetime-local 垂直居中与防右侧溢出 */
+input[type='date'].fm-input,
+input[type='datetime-local'].fm-input {
+  -webkit-appearance: none;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  inline-size: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-top: 0;
+  padding-bottom: 0;
+  text-align: left;
+}
+
+input[type='date'].fm-input::-webkit-date-and-time-value,
+input[type='datetime-local'].fm-input::-webkit-date-and-time-value {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  margin: 0;
+  min-height: 100%;
+}
+
 .fm-input:focus {
   border-color: var(--input-border-focus);
   background-color: var(--block);
