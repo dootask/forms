@@ -34,6 +34,31 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+/** 按题目顺序定位第一条未通过校验的题目并平滑滚动到视口中央、聚焦首个文本/选择控件 */
+export function scrollToFirstErrorField(
+  fields: Array<FormField>,
+  errors: Record<string, string>,
+): void {
+  if (typeof document === 'undefined') return
+  const first = fields.find((f) => Boolean(errors[f.id]))
+  if (!first) return
+  requestAnimationFrame(() => {
+    const safeId =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(first.id)
+        : first.id.replace(/"/g, '\\"')
+    const card = document.querySelector<HTMLElement>(`[data-field-id="${safeId}"]`)
+    if (!card) return
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const focusable = card.querySelector<HTMLElement>(
+      'input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)',
+    )
+    if (focusable) {
+      focusable.focus({ preventScroll: true })
+    }
+  })
+}
+
 export function FormRenderer({
   title,
   description,
@@ -141,7 +166,10 @@ export function FormRenderer({
           return (
             <div
               key={field.id}
-              className="rounded-2xl bg-block p-5 space-y-3 min-w-0 overflow-hidden"
+              data-field-id={field.id}
+              className={`rounded-2xl bg-block p-5 space-y-3 min-w-0 overflow-hidden transition-colors ${
+                err ? 'ring-1 ring-danger/70' : ''
+              }`}
             >
               <div>
                 <div className="flex items-start gap-1.5 text-[15px] font-medium text-foreground">

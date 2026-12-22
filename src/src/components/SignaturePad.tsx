@@ -139,9 +139,9 @@ export function SignaturePad({ value, disabled, onChange }: SignaturePadProps) {
       </div>
 
       {/* 固定高度底部栏，落笔前后高度 0px 抖动 */}
-      <div className="flex h-8 min-h-8 items-center justify-between text-xs">
-        <span className="text-primary-text font-medium">
-          {hasStroke ? t('signedLabel') : ''}
+      <div className="flex h-8 min-h-8 items-center justify-between text-xs select-none">
+        <span className={hasStroke ? 'text-primary-text font-medium' : 'text-text-3'}>
+          {hasStroke ? t('signedLabel') : t('signatureSubHint')}
         </span>
         <button
           type="button"

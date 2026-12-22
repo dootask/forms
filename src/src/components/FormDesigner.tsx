@@ -32,7 +32,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { FormRenderer } from '#/components/FormRenderer'
+import { FormRenderer, scrollToFirstErrorField } from '#/components/FormRenderer'
 import { formsApi } from '#/lib/api'
 import { pickDooTaskUsers, showToast } from '#/lib/dootask'
 import { useLocale } from '#/lib/i18n'
@@ -43,6 +43,7 @@ import type {
   FormSettings,
   UserLite,
 } from '#/lib/types'
+import { validateSubmissionAnswers } from '#/lib/validation'
 
 interface FormDesignerProps {
   formId: string
@@ -105,6 +106,7 @@ export function FormDesigner({
   const [previewing, setPreviewing] = useState(false)
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop')
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, unknown>>({})
+  const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({})
   const [expandedConditionId, setExpandedConditionId] = useState<string | null>(null)
   const [resolvedUsers, setResolvedUsers] = useState<Record<number, UserLite>>({})
   const [sendingTest, setSendingTest] = useState(false)
@@ -536,8 +538,18 @@ export function FormDesigner({
           </button>
         </div>
 
-        <div
-          className={`mx-auto transition-all ${
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const check = validateSubmissionAnswers(fields, previewAnswers)
+            setPreviewErrors(check.errors)
+            if (!check.valid) {
+              scrollToFirstErrorField(fields, check.errors)
+            } else {
+              void showToast('success', '预览校验通过（预览模式不写入数据）')
+            }
+          }}
+          className={`mx-auto space-y-4 transition-all ${
             previewDevice === 'mobile'
               ? 'max-w-[390px] rounded-[28px] border-4 border-separator bg-canvas p-3'
               : 'max-w-2xl'
@@ -548,6 +560,7 @@ export function FormDesigner({
             description={description}
             fields={fields}
             answers={previewAnswers}
+            errors={previewErrors}
             onUploadFile={(field, file) =>
               formsApi.uploadAuthFile(
                 file,
@@ -555,11 +568,25 @@ export function FormDesigner({
                 { formId, fieldId: field.id, maxSizeMb: field.maxFileSizeMb },
               )
             }
-            onChange={(fid, v) =>
+            onChange={(fid, v) => {
               setPreviewAnswers((prev) => ({ ...prev, [fid]: v }))
-            }
+              if (previewErrors[fid]) {
+                setPreviewErrors((prev) => {
+                  const next = { ...prev }
+                  delete next[fid]
+                  return next
+                })
+              }
+            }}
           />
-        </div>
+          <button
+            type="submit"
+            className="w-full inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+          >
+            <Send className="h-4 w-4" />
+            {t('publicSubmit')}
+          </button>
+        </form>
       </div>
     )
   }

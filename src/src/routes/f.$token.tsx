@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { AlertCircle, CheckCircle2, Lock, Send, Shield } from 'lucide-react'
-import { FormRenderer } from '#/components/FormRenderer'
+import { FormRenderer, scrollToFirstErrorField } from '#/components/FormRenderer'
 import { ApiError, formsApi } from '#/lib/api'
 import { useLocale } from '#/lib/i18n'
 import type { PublicFormDTO } from '#/lib/types'
+import { validateSubmissionAnswers } from '#/lib/validation'
 
 export const Route = createFileRoute('/f/$token')({
   component: PublicFormFillPage,
@@ -85,6 +86,15 @@ function PublicFormFillPage() {
     if (!form) return
     setSubmitError(null)
     setFieldErrors({})
+
+    // 前置客户端校验，快速标红并平滑滚动定位到第一条未通过的题目
+    const localCheck = validateSubmissionAnswers(form.fields, answers)
+    if (!localCheck.valid) {
+      setFieldErrors(localCheck.errors)
+      scrollToFirstErrorField(form.fields, localCheck.errors)
+      return
+    }
+
     setSubmitting(true)
     try {
       const res = await formsApi.submitPublicForm(
@@ -102,7 +112,9 @@ function PublicFormFillPage() {
       if (err instanceof ApiError) {
         setSubmitError(err.message)
         if (err.details && typeof err.details === 'object') {
-          setFieldErrors(err.details as Record<string, string>)
+          const errs = err.details as Record<string, string>
+          setFieldErrors(errs)
+          scrollToFirstErrorField(form.fields, errs)
         }
       } else {
         setSubmitError(err instanceof Error ? err.message : '提交失败')
