@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
-import { AlertCircle, CheckCircle2, Lock, Send, Shield } from 'lucide-react'
+import { AlertCircle, Check, CheckCircle2, Copy, Lock, Send, Shield } from 'lucide-react'
 import { FormRenderer, scrollToFirstErrorField } from '#/components/FormRenderer'
 import { ApiError, formsApi } from '#/lib/api'
+import { copyToClipboard, showToast } from '#/lib/dootask'
 import { useLocale } from '#/lib/i18n'
 import type { PublicFormDTO } from '#/lib/types'
 import { validateSubmissionAnswers } from '#/lib/validation'
@@ -43,6 +44,8 @@ function PublicFormFillPage() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null)
+  const [submittedReceipt, setSubmittedReceipt] = useState<string | null>(null)
+  const [receiptCopied, setReceiptCopied] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -108,6 +111,7 @@ function PublicFormFillPage() {
         form.accessMode === 'internal',
       )
       setSubmittedMsg(res.successMessage)
+      setSubmittedReceipt(res.receiptCode ?? res.response?.receiptCode ?? null)
     } catch (err) {
       if (err instanceof ApiError) {
         setSubmitError(err.message)
@@ -164,6 +168,33 @@ function PublicFormFillPage() {
             <p className="text-sm text-text-2 whitespace-pre-wrap leading-relaxed">
               {submittedMsg}
             </p>
+            {submittedReceipt ? (
+              <div className="mx-auto max-w-xs rounded-2xl bg-block-2 p-4 space-y-2 border border-separator">
+                <div className="text-xs text-text-2">{t('receiptCodeLabel')}</div>
+                <div className="text-lg font-mono font-bold tracking-wider text-primary-text select-all">
+                  {submittedReceipt}
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ok = await copyToClipboard(submittedReceipt)
+                    if (ok) {
+                      setReceiptCopied(true)
+                      await showToast('success', t('receiptCopied'))
+                      setTimeout(() => setReceiptCopied(false), 1800)
+                    }
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary-soft px-3 text-xs font-medium text-primary-text"
+                >
+                  {receiptCopied ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {receiptCopied ? t('receiptCopied') : t('copyReceiptCode')}
+                </button>
+              </div>
+            ) : null}
             {!form.limitOnePerUser ? (
               <div className="pt-2">
                 <button
@@ -171,6 +202,7 @@ function PublicFormFillPage() {
                   onClick={() => {
                     setAnswers({})
                     setSubmittedMsg(null)
+                    setSubmittedReceipt(null)
                   }}
                   className="rounded-xl bg-fill-button px-4 py-2 text-xs font-medium text-foreground fm-hover-fill"
                 >
@@ -242,6 +274,7 @@ function PublicFormFillPage() {
               description={form.description}
               fields={form.fields}
               answers={answers}
+              optionUsage={form.optionUsage}
               errors={fieldErrors}
               onUploadFile={(field, file) =>
                 formsApi.uploadPublicFile(token, file, field.id, {

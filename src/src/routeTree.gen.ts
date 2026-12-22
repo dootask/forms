@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiDialogsRouteImport } from './routes/api/dialogs'
 import { Route as ApiFormsRouteImport } from './routes/api/forms'
 import { Route as ApiMeRouteImport } from './routes/api/me'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
@@ -37,6 +38,11 @@ import { Route as ApiFormsIdResponsesResponseIdTaskRouteImport } from './routes/
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDialogsRoute = ApiDialogsRouteImport.update({
+  id: '/api/dialogs',
+  path: '/api/dialogs',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiFormsRoute = ApiFormsRouteImport.update({
@@ -159,6 +165,7 @@ const ApiFormsIdResponsesResponseIdTaskRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/api/dialogs': typeof ApiDialogsRoute
   '/api/forms': typeof ApiFormsRouteWithChildren
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRoute
@@ -185,6 +192,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/api/dialogs': typeof ApiDialogsRoute
   '/api/forms': typeof ApiFormsRouteWithChildren
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRoute
@@ -212,6 +220,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/api/dialogs': typeof ApiDialogsRoute
   '/api/forms': typeof ApiFormsRouteWithChildren
   '/api/me': typeof ApiMeRoute
   '/api/projects': typeof ApiProjectsRoute
@@ -240,6 +249,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/api/dialogs'
     | '/api/forms'
     | '/api/me'
     | '/api/projects'
@@ -266,6 +276,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/api/dialogs'
     | '/api/forms'
     | '/api/me'
     | '/api/projects'
@@ -292,6 +303,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/api/dialogs'
     | '/api/forms'
     | '/api/me'
     | '/api/projects'
@@ -319,6 +331,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ApiDialogsRoute: typeof ApiDialogsRoute
   ApiFormsRoute: typeof ApiFormsRouteWithChildren
   ApiMeRoute: typeof ApiMeRoute
   ApiProjectsRoute: typeof ApiProjectsRoute
@@ -338,6 +351,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/dialogs': {
+      id: '/api/dialogs'
+      path: '/api/dialogs'
+      fullPath: '/api/dialogs'
+      preLoaderRoute: typeof ApiDialogsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/forms': {
@@ -595,6 +615,7 @@ const ApiPublicTokenRouteWithChildren = ApiPublicTokenRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ApiDialogsRoute: ApiDialogsRoute,
   ApiFormsRoute: ApiFormsRouteWithChildren,
   ApiMeRoute: ApiMeRoute,
   ApiProjectsRoute: ApiProjectsRoute,

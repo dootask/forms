@@ -22,6 +22,7 @@ interface FormRendererProps {
   description?: string
   fields: Array<FormField>
   answers: Record<string, unknown>
+  optionUsage?: Record<string, Record<string, number>>
   onChange: (fieldId: string, value: unknown) => void
   onUploadFile?: (field: FormField, file: File) => Promise<UploadedFileRef>
   errors?: Record<string, string>
@@ -70,6 +71,7 @@ export function FormRenderer({
   description,
   fields,
   answers,
+  optionUsage,
   onChange,
   onUploadFile,
   errors = {},
@@ -290,11 +292,26 @@ export function FormRenderer({
                     onChange={(e) => onChange(field.id, e.target.value)}
                   >
                     <option value="">-- {field.placeholder || '请选择'} --</option>
-                    {(field.options ?? []).map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
+                    {(field.options ?? []).map((opt) => {
+                      const limit = field.optionQuotas?.[opt]
+                      const used = optionUsage?.[field.id]?.[opt] ?? 0
+                      const remaining =
+                        typeof limit === 'number' && limit > 0
+                          ? Math.max(0, limit - used)
+                          : null
+                      const isFull = remaining === 0 && val !== opt
+                      const label =
+                        remaining === null
+                          ? opt
+                          : remaining === 0
+                            ? `${opt} (${t('quotaFull')})`
+                            : `${opt} (${t('quotaRemaining', { n: remaining })})`
+                      return (
+                        <option key={opt} value={opt} disabled={isFull}>
+                          {label}
+                        </option>
+                      )
+                    })}
                   </select>
                 ) : null}
 
@@ -302,26 +319,50 @@ export function FormRenderer({
                   <div className="space-y-2">
                     {(field.options ?? []).map((opt) => {
                       const checked = val === opt
+                      const limit = field.optionQuotas?.[opt]
+                      const used = optionUsage?.[field.id]?.[opt] ?? 0
+                      const remaining =
+                        typeof limit === 'number' && limit > 0
+                          ? Math.max(0, limit - used)
+                          : null
+                      const isFull = remaining === 0 && !checked
                       return (
                         <label
                           key={opt}
-                          className={`flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm leading-5 transition-colors cursor-pointer ${
-                            checked
-                              ? 'bg-primary-soft text-primary-text font-medium'
-                              : 'bg-fill text-foreground fm-hover-fill'
+                          className={`flex items-start justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-sm leading-5 transition-colors ${
+                            isFull
+                              ? 'bg-fill-subtle text-text-3 opacity-60 cursor-not-allowed'
+                              : checked
+                                ? 'bg-primary-soft text-primary-text font-medium cursor-pointer'
+                                : 'bg-fill text-foreground fm-hover-fill cursor-pointer'
                           }`}
                         >
-                          <span className="inline-flex h-5 shrink-0 items-center">
-                            <input
-                              type="radio"
-                              name={field.id}
-                              disabled={disabled}
-                              checked={checked}
-                              onChange={() => onChange(field.id, opt)}
-                              className="accent-brand h-4 w-4"
-                            />
+                          <span className="flex items-start gap-2.5 min-w-0">
+                            <span className="inline-flex h-5 shrink-0 items-center">
+                              <input
+                                type="radio"
+                                name={field.id}
+                                disabled={disabled || isFull}
+                                checked={checked}
+                                onChange={() => onChange(field.id, opt)}
+                                className="accent-brand h-4 w-4"
+                              />
+                            </span>
+                            <span className="min-w-0 break-words">{opt}</span>
                           </span>
-                          <span className="min-w-0 break-words">{opt}</span>
+                          {remaining !== null ? (
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                remaining === 0
+                                  ? 'bg-danger-soft text-danger-text'
+                                  : 'bg-primary-soft text-primary-text'
+                              }`}
+                            >
+                              {remaining === 0
+                                ? t('quotaFull')
+                                : t('quotaRemaining', { n: remaining })}
+                            </span>
+                          ) : null}
                         </label>
                       )
                     })}
@@ -375,30 +416,54 @@ export function FormRenderer({
                         <>
                           {(field.options ?? []).map((opt) => {
                             const checked = arr.includes(opt)
+                            const limit = field.optionQuotas?.[opt]
+                            const used = optionUsage?.[field.id]?.[opt] ?? 0
+                            const remaining =
+                              typeof limit === 'number' && limit > 0
+                                ? Math.max(0, limit - used)
+                                : null
+                            const isFull = remaining === 0 && !checked
                             return (
                               <label
                                 key={opt}
-                                className={`flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-sm leading-5 transition-colors cursor-pointer ${
-                                  checked
-                                    ? 'bg-primary-soft text-primary-text font-medium'
-                                    : 'bg-fill text-foreground fm-hover-fill'
+                                className={`flex items-start justify-between gap-2.5 rounded-xl px-3.5 py-2.5 text-sm leading-5 transition-colors ${
+                                  isFull
+                                    ? 'bg-fill-subtle text-text-3 opacity-60 cursor-not-allowed'
+                                    : checked
+                                      ? 'bg-primary-soft text-primary-text font-medium cursor-pointer'
+                                      : 'bg-fill text-foreground fm-hover-fill cursor-pointer'
                                 }`}
                               >
-                                <span className="inline-flex h-5 shrink-0 items-center">
-                                  <input
-                                    type="checkbox"
-                                    disabled={disabled}
-                                    checked={checked}
-                                    onChange={() => {
-                                      const next = checked
-                                        ? arr.filter((x) => x !== opt)
-                                        : [...arr, opt]
-                                      onChange(field.id, next)
-                                    }}
-                                    className="accent-brand h-4 w-4"
-                                  />
+                                <span className="flex items-start gap-2.5 min-w-0">
+                                  <span className="inline-flex h-5 shrink-0 items-center">
+                                    <input
+                                      type="checkbox"
+                                      disabled={disabled || isFull}
+                                      checked={checked}
+                                      onChange={() => {
+                                        const next = checked
+                                          ? arr.filter((x) => x !== opt)
+                                          : [...arr, opt]
+                                        onChange(field.id, next)
+                                      }}
+                                      className="accent-brand h-4 w-4"
+                                    />
+                                  </span>
+                                  <span className="min-w-0 break-words">{opt}</span>
                                 </span>
-                                <span className="min-w-0 break-words">{opt}</span>
+                                {remaining !== null ? (
+                                  <span
+                                    className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                      remaining === 0
+                                        ? 'bg-danger-soft text-danger-text'
+                                        : 'bg-primary-soft text-primary-text'
+                                    }`}
+                                  >
+                                    {remaining === 0
+                                      ? t('quotaFull')
+                                      : t('quotaRemaining', { n: remaining })}
+                                  </span>
+                                ) : null}
                               </label>
                             )
                           })}

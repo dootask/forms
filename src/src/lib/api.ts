@@ -1,6 +1,7 @@
 import { getAppTokenSafe } from '#/lib/dootask'
 import type {
   AuthUser,
+  DooTaskDialogLite,
   DooTaskProjectLite,
   FormDTO,
   FormField,
@@ -77,6 +78,8 @@ export const formsApi = {
 
   listProjects: () => apiFetch<{ items: Array<DooTaskProjectLite> }>('/projects'),
 
+  listDialogs: () => apiFetch<{ items: Array<DooTaskDialogLite> }>('/dialogs'),
+
   listForms: (params?: { status?: string; keyword?: string }) => {
     const qs = new URLSearchParams()
     if (params?.status && params.status !== 'all') qs.set('status', params.status)
@@ -110,7 +113,7 @@ export const formsApi = {
       settings?: Partial<FormSettings>
     },
   ) =>
-    apiFetch<{ form: FormDTO }>(`/forms/${id}`, {
+    apiFetch<{ form: FormDTO; automationNotices?: Array<string> }>(`/forms/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
@@ -246,7 +249,12 @@ export const formsApi = {
         data.details,
       )
     }
-    return data as { response: FormResponseDTO; successMessage: string }
+    return data as {
+      response: FormResponseDTO
+      receiptCode?: string | null
+      linkedTaskId?: number | null
+      successMessage: string
+    }
   },
 
   uploadAuthFile: async (

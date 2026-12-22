@@ -244,7 +244,11 @@ function FormsWorkspacePage() {
       })
       setActiveForm(res.form)
       setForms((prev) => prev.map((f) => (f.id === res.form.id ? res.form : f)))
-      await showToast('success', t('saved'))
+      if (res.automationNotices && res.automationNotices.length > 0) {
+        await showToast('warning', res.automationNotices.join('；'))
+      } else {
+        await showToast('success', t('saved'))
+      }
     } catch (err) {
       await showToast('error', err instanceof Error ? err.message : '保存失败')
     } finally {

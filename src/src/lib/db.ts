@@ -82,6 +82,18 @@ function initSchema(db: Database.Database): void {
       created_at TEXT NOT NULL
     );
   `)
+
+  // v0.2.0 幂等迁移：为 form_responses 补充 receipt_code 列与唯一索引
+  const respCols = db
+    .prepare('PRAGMA table_info(form_responses)')
+    .all() as Array<{ name: string }>
+  if (!respCols.some((c) => c.name === 'receipt_code')) {
+    db.exec('ALTER TABLE form_responses ADD COLUMN receipt_code TEXT')
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_responses_receipt_code
+      ON form_responses(receipt_code) WHERE receipt_code IS NOT NULL;
+  `)
 }
 
 function daysAgoIso(days: number, hourOffset = 10): string {

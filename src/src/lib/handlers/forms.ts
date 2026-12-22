@@ -7,10 +7,15 @@ import {
 } from '#/lib/auth'
 import {
   buildOpenFormCard,
+  createAutomatedSubmissionTask,
   createDooTaskTask,
   ensureBot,
+  ensureBotInDialog,
+  ensureBotInProject,
+  listDooTaskDialogs,
   listDooTaskProjects,
   notifyUser,
+  pushGroupSubmissionCard,
   resolveUsers,
   sendSubmissionNotifications,
   syncUserBadge,
@@ -21,7 +26,7 @@ import {
 } from '#/lib/repo/settings'
 import {
   createForm,
-  createResponse,
+  createResponseTransactional,
   deleteForm,
   deleteResponse,
   duplicateForm,
@@ -37,7 +42,11 @@ import {
 } from '#/lib/repo/forms'
 import { BUILTIN_TEMPLATES, getTemplateByKey } from '#/lib/templates'
 import type { FormField, FormSettings, FormStatus } from '#/lib/types'
-import { validateSubmissionAnswers } from '#/lib/validation'
+import {
+  formatOptionDisplay,
+  renderTaskTitleTemplate,
+  validateSubmissionAnswers,
+} from '#/lib/validation'
 
 export async function handleGetMe(request: Request): Promise<Response> {
   const auth = await requireUser(request)
@@ -50,10 +59,27 @@ export async function handleGetMe(request: Request): Promise<Response> {
   const bot = getBotConfig()
   return Response.json({
     user: auth,
-    version: process.env.FORMS_VERSION || '0.1.0',
+    version: process.env.FORMS_VERSION || '0.2.0',
     botReady: Boolean(bot.token),
     botName: bot.name,
   })
+}
+
+export async function handleListDialogs(request: Request): Promise<Response> {
+  const auth = await requireUser(request)
+  if (auth instanceof Response) return auth
+  try {
+    const items = await listDooTaskDialogs(tokenFrom(request))
+    return Response.json({ items })
+  } catch (err) {
+    return Response.json(
+      {
+        error: err instanceof Error ? err.message : '获取群组列表失败',
+        code: 'DOOTASK_ERROR',
+      },
+      { status: 502 },
+    )
+  }
 }
 
 export async function handleResolveUsers(request: Request): Promise<Response> {
@@ -191,7 +217,32 @@ export async function handleUpdateForm(
   if (token) void ensureBot(token)
   const updated = updateForm(id, body)
   if (!updated) return notFound('表单不存在')
-  return Response.json({ form: updated })
+
+  const automationNotices: Array<string> = []
+  if (token) {
+    if (
+      updated.settings.autoPushGroupEnabled &&
+      updated.settings.targetDialogId
+    ) {
+      const res = await ensureBotInDialog(
+        updated.settings.targetDialogId,
+        token,
+      )
+      if (!res.ok && res.message) automationNotices.push(res.message)
+    }
+    if (
+      updated.settings.autoCreateTaskEnabled &&
+      updated.settings.targetProjectId
+    ) {
+      const res = await ensureBotInProject(
+        updated.settings.targetProjectId,
+        token,
+      )
+      if (!res.ok && res.message) automationNotices.push(res.message)
+    }
+  }
+
+  return Response.json({ form: updated, automationNotices })
 }
 
 export async function handleUpdateFormStatus(
@@ -384,41 +435,133 @@ export async function handleSubmitResponseAuthenticated(
   }
 
   const isAnonymous = form.settings.accessMode === 'internal' && form.settings.anonymous
-  const created = createResponse({
-    formId: form.id,
+  const txRes = createResponseTransactional({
+    form,
     answers: validation.sanitizedAnswers,
     submitterId: auth.userid,
     submitterName: auth.nickname,
     submitterAvatar: auth.avatar,
     isAnonymous,
   })
+  if (!txRes.ok) {
+    return badRequest(txRes.error, txRes.code, txRes.errors)
+  }
 
-  if (form.settings.notifyUserIds && form.settings.notifyUserIds.length > 0) {
-    const summaryLines = form.fields
-      .slice(0, 4)
+  let finalResponse = txRes.response
+  const displaySubmitter = isAnonymous ? '匿名成员' : auth.nickname
+  const operatorToken = tokenFrom(request)
+
+  const formatFieldVal = (f: FormField, v: unknown): string => {
+    if (f.type === 'consent') return v === true ? '已同意' : '未勾选'
+    if (f.type === 'signature') return '已签名'
+    if (f.type === 'datetime') return String(v).replace('T', ' ')
+    if (Array.isArray(v)) {
+      return v
+        .map((item) =>
+          item && typeof item === 'object' && 'name' in item
+            ? String((item as { name: string }).name)
+            : formatOptionDisplay(String(item)),
+        )
+        .join('、')
+    }
+    return formatOptionDisplay(String(v))
+  }
+
+  if (
+    form.settings.autoCreateTaskEnabled &&
+    form.settings.targetProjectId
+  ) {
+    const taskName = renderTaskTitleTemplate(form.settings.taskTitleTemplate, {
+      formTitle: form.title,
+      submitter: displaySubmitter,
+      receiptCode: finalResponse.receiptCode,
+      answers: validation.sanitizedAnswers,
+      fields: form.fields,
+    })
+    const qaHtml = form.fields
+      .filter((f) => f.type !== 'section')
       .map((f) => {
         const v = validation.sanitizedAnswers[f.id]
-        if (v === undefined) return null
-        return `- **${f.title}**：${Array.isArray(v) ? v.join('、') : String(v)}`
+        const txt = v === undefined ? '（未填写）' : formatFieldVal(f, v)
+        return `<p><strong>${f.title}：</strong>${txt}</p>`
       })
-      .filter(Boolean)
-      .join('\n')
+      .join('')
+    const taskContent = [
+      `<p><strong>来源表单：</strong>${form.title}</p>`,
+      `<p><strong>回执编号：</strong>${finalResponse.receiptCode ?? ''}</p>`,
+      `<p><strong>提交人：</strong>${displaySubmitter}</p>`,
+      `<hr/>`,
+      qaHtml,
+    ].join('')
+
+    const autoTask = await createAutomatedSubmissionTask({
+      projectId: form.settings.targetProjectId,
+      name: taskName,
+      content: taskContent,
+      ownerIds: form.settings.taskOwnerIds,
+      operatorToken,
+    })
+    if (autoTask) {
+      const linked = linkResponseTask({
+        formId: form.id,
+        responseId: finalResponse.id,
+        taskId: autoTask.taskId,
+        projectId: form.settings.targetProjectId,
+        taskTitle: autoTask.name,
+      })
+      if (linked) finalResponse = linked
+    }
+  }
+
+  const summaryLines = form.fields
+    .filter((f) => f.type !== 'section')
+    .slice(0, 4)
+    .map((f) => {
+      const v = validation.sanitizedAnswers[f.id]
+      if (v === undefined) return null
+      return `- **${f.title}**：${formatFieldVal(f, v)}`
+    })
+    .filter(Boolean)
+    .join('\n')
+
+  if (
+    form.settings.autoPushGroupEnabled &&
+    form.settings.targetDialogId
+  ) {
+    void pushGroupSubmissionCard({
+      dialogId: form.settings.targetDialogId,
+      formId: form.id,
+      responseId: finalResponse.id,
+      formTitle: form.title,
+      submitterName: displaySubmitter,
+      receiptCode: finalResponse.receiptCode,
+      submittedAt: finalResponse.submittedAt,
+      totalResponses: txRes.totalResponses,
+      summaryText: summaryLines,
+      operatorToken,
+    })
+  }
+
+  if (form.settings.notifyUserIds && form.settings.notifyUserIds.length > 0) {
     void sendSubmissionNotifications({
       formId: form.id,
-      responseId: created.id,
+      responseId: finalResponse.id,
       notifyUserIds: form.settings.notifyUserIds,
       formTitle: form.title,
-      submitterName: isAnonymous ? '匿名成员' : auth.nickname,
-      submittedAt: created.submittedAt,
-      totalResponses: form.responseCount + 1,
+      submitterName: displaySubmitter,
+      receiptCode: finalResponse.receiptCode,
+      submittedAt: finalResponse.submittedAt,
+      totalResponses: txRes.totalResponses,
       summaryText: summaryLines,
-      operatorToken: tokenFrom(request),
+      operatorToken,
     })
   }
 
   return Response.json(
     {
-      response: created,
+      response: finalResponse,
+      receiptCode: finalResponse.receiptCode,
+      linkedTaskId: finalResponse.linkedTaskId,
       successMessage: form.settings.successMessage || '提交成功，感谢您的参与！',
     },
     { status: 201 },

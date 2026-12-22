@@ -18,6 +18,7 @@ import {
   confirmAction,
   downloadDooTaskFile,
   openDooTaskAddTask,
+  openDooTaskTask,
   previewDooTaskImages,
   showToast,
 } from '#/lib/dootask'
@@ -525,12 +526,14 @@ export function FormResponsesView({
               <thead>
                 <tr className="border-b border-separator text-xs text-text-2">
                   <th className="px-4 py-3 font-medium">{t('submitter')}</th>
+                  <th className="px-4 py-3 font-medium">{t('receiptCodeLabel')}</th>
                   <th className="px-4 py-3 font-medium">{t('submittedAt')}</th>
                   {previewFields.map((f) => (
                     <th key={f.id} className="px-4 py-3 font-medium max-w-[180px] truncate">
                       {f.title}
                     </th>
                   ))}
+                  <th className="px-4 py-3 font-medium">{t('linkedTask')}</th>
                   <th className="px-4 py-3 font-medium text-right" />
                 </tr>
               </thead>
@@ -544,6 +547,9 @@ export function FormResponsesView({
                     <td className="px-4 py-3 font-medium whitespace-nowrap">
                       {resp.submitterName}
                     </td>
+                    <td className="px-4 py-3 text-xs font-mono text-text-2 whitespace-nowrap">
+                      {resp.receiptCode || '—'}
+                    </td>
                     <td className="px-4 py-3 text-xs text-text-2 whitespace-nowrap tabular-nums">
                       {formatDateTime(resp.submittedAt)}
                     </td>
@@ -555,6 +561,23 @@ export function FormResponsesView({
                         {formatAnswerText(f, resp.answers[f.id])}
                       </td>
                     ))}
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {resp.linkedTaskId ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void openDooTaskTask(resp.linkedTaskId!)
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary-text"
+                        >
+                          #{resp.linkedTaskId}
+                          <ExternalLink className="h-3 w-3" />
+                        </button>
+                      ) : (
+                        <span className="text-xs text-text-3">—</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
@@ -587,6 +610,28 @@ export function FormResponsesView({
                     {formatDateTime(resp.submittedAt)}
                   </span>
                 </div>
+                {resp.receiptCode || resp.linkedTaskId ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {resp.receiptCode ? (
+                      <span className="rounded-md bg-fill px-2 py-0.5 text-[11px] font-mono text-text-2">
+                        {resp.receiptCode}
+                      </span>
+                    ) : null}
+                    {resp.linkedTaskId ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          void openDooTaskTask(resp.linkedTaskId!)
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-text"
+                      >
+                        #{resp.linkedTaskId}
+                        <ExternalLink className="h-3 w-3" />
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="space-y-1 text-xs text-text-2">
                   {previewFields.slice(0, 2).map((f) => (
                     <div key={f.id} className="truncate">
@@ -653,6 +698,7 @@ export function FormResponsesView({
                 </div>
                 <div className="text-xs text-text-2 truncate">
                   {selected.submitterName} · {formatDateTime(selected.submittedAt)}
+                  {selected.receiptCode ? ` · ${selected.receiptCode}` : ''}
                 </div>
               </div>
             </div>
@@ -756,8 +802,18 @@ export function FormResponsesView({
               })}
             </div>
 
-            {/* 底部固定操作栏：调用 DooTask 原生 addTask 弹窗 */}
-            <div className="border-t border-separator bg-surface px-4 py-3 fm-safe-bottom">
+            {/* 底部固定操作栏：已自动关联任务则支持一键打开，同时保留手动唤起原生 addTask 弹窗 */}
+            <div className="border-t border-separator bg-surface px-4 py-3 space-y-2 fm-safe-bottom">
+              {selected.linkedTaskId ? (
+                <button
+                  type="button"
+                  onClick={() => void openDooTaskTask(selected.linkedTaskId!)}
+                  className="w-full inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary-soft text-sm font-semibold text-primary-text"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  {t('openLinkedTask')} (#{selected.linkedTaskId})
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => void handleOpenNativeAddTask(selected)}

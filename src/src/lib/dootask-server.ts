@@ -3,7 +3,11 @@ import {
   incrementUserUnreadCount,
   setBotConfig,
 } from '#/lib/repo/settings'
-import type { DooTaskProjectLite, UserLite } from '#/lib/types'
+import type {
+  DooTaskDialogLite,
+  DooTaskProjectLite,
+  UserLite,
+} from '#/lib/types'
 
 const TOKEN_TTL_MS = 60_000
 const DEFAULT_BOT_NAME = '表单与问卷'
@@ -490,6 +494,241 @@ function formatLocalTime(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** 列出当前用户的 DooTask 群组对话（用于提交后自动推群配置） */
+export async function listDooTaskDialogs(
+  token: string | null,
+): Promise<Array<DooTaskDialogLite>> {
+  if (!token) {
+    if (process.env.NODE_ENV !== 'production') {
+      return [
+        { id: 201, name: '产品需求同步群（演示群）', type: 'group', people: 12 },
+        { id: 202, name: '客户反馈处理群（演示群）', type: 'group', people: 8 },
+      ]
+    }
+    return []
+  }
+
+  const client = await makeClient(token)
+  if (!client) return []
+
+  const res = await client.get<{
+    data?: Array<{ id?: number; name?: string; type?: string; people?: number }>
+    list?: Array<{ id?: number; name?: string; type?: string; people?: number }>
+  }>('/api/dialog/lists', { pagesize: 200 })
+
+  const rawList = Array.isArray(res?.data)
+    ? res.data
+    : Array.isArray(res?.list)
+      ? res.list
+      : Array.isArray(res)
+        ? (res as Array<{ id?: number; name?: string; type?: string; people?: number }>)
+        : []
+
+  return rawList
+    .filter((d) => Number(d.id) > 0 && d.name && d.type === 'group')
+    .map((d) => ({
+      id: Number(d.id),
+      name: String(d.name),
+      type: d.type,
+      people: typeof d.people === 'number' ? d.people : undefined,
+    }))
+}
+
+/** 尝试将「表单与问卷」机器人加入目标群组（失败不阻断保存，返回清晰提示） */
+export async function ensureBotInDialog(
+  dialogId: number,
+  operatorToken: string | null,
+): Promise<{ ok: boolean; message?: string }> {
+  if (!dialogId || dialogId <= 0) return { ok: false, message: '无效群组 ID' }
+  if (!operatorToken) return { ok: false, message: '缺少操作人凭据' }
+
+  const bot = await ensureBot(operatorToken)
+  if (!bot?.userid) {
+    return {
+      ok: false,
+      message: '通知机器人尚未初始化，请稍后重试或先发送一次测试通知',
+    }
+  }
+
+  try {
+    const client = await makeClient(operatorToken)
+    if (!client) return { ok: false, message: '无法连接主程序' }
+    await client.post('/api/dialog/group/adduser', {
+      dialog_id: dialogId,
+      userids: [bot.userid],
+    })
+    return { ok: true }
+  } catch (e) {
+    const msg = String((e as Error).message || '')
+    console.error('[forms] ensureBotInDialog failed:', msg)
+    return {
+      ok: false,
+      message: `自动拉机器人进群未成功（${msg || '权限不足'}），请由群主手动将「表单与问卷」机器人加入目标群`,
+    }
+  }
+}
+
+/**
+ * 安全将「表单与问卷」机器人追加进目标项目成员列表：
+ * 必须先调 /api/project/one 读取全部现有 project_user，保留所有原成员后再追加机器人，
+ * 绝不覆盖或误删原有成员；若无权限则优雅降级返回提示。
+ */
+export async function ensureBotInProject(
+  projectId: number,
+  operatorToken: string | null,
+): Promise<{ ok: boolean; alreadyMember?: boolean; message?: string }> {
+  if (!projectId || projectId <= 0) return { ok: false, message: '无效项目 ID' }
+  if (!operatorToken) return { ok: false, message: '缺少操作人凭据' }
+
+  const bot = await ensureBot(operatorToken)
+  if (!bot?.userid) {
+    return {
+      ok: false,
+      message: '通知机器人尚未初始化，请稍后重试或先发送一次测试通知',
+    }
+  }
+
+  try {
+    const client = await makeClient(operatorToken)
+    if (!client) return { ok: false, message: '无法连接主程序' }
+
+    const proj = await client.get<{
+      project_user?: Array<{ userid?: number }>
+    }>('/api/project/one', { project_id: projectId })
+
+    const existingIds = Array.from(
+      new Set(
+        (proj?.project_user ?? [])
+          .map((u) => Number(u.userid))
+          .filter((id) => Number.isInteger(id) && id > 0),
+      ),
+    )
+
+    if (existingIds.length === 0) {
+      return {
+        ok: false,
+        message: '未能读取项目原成员列表，已跳过自动追加机器人以保护现有成员',
+      }
+    }
+
+    if (existingIds.includes(bot.userid)) {
+      return { ok: true, alreadyMember: true }
+    }
+
+    await client.post('/api/project/user', {
+      project_id: projectId,
+      userid: [...existingIds, bot.userid],
+    })
+    return { ok: true }
+  } catch (e) {
+    const msg = String((e as Error).message || '')
+    console.error('[forms] ensureBotInProject failed:', msg)
+    return {
+      ok: false,
+      message: `自动将机器人加入项目未成功（${msg || '权限不足'}），请由项目负责人手动将「表单与问卷」机器人加入该项目以支持免登录自动建任务`,
+    }
+  }
+}
+
+/** 提交后自动向目标 DooTask 群组推送 Markdown 摘要卡片（禁止 emoji） */
+export async function pushGroupSubmissionCard(params: {
+  dialogId: number
+  formId: string
+  responseId: string
+  formTitle: string
+  submitterName: string
+  receiptCode?: string | null
+  submittedAt: string
+  totalResponses: number
+  summaryText: string
+  operatorToken?: string | null
+}): Promise<boolean> {
+  if (!params.dialogId || params.dialogId <= 0) return false
+  const lines = [
+    `**【表单新回复】${params.formTitle}**`,
+    `- **提交人**：${params.submitterName}`,
+    ...(params.receiptCode ? [`- **回执编号**：\`${params.receiptCode}\``] : []),
+    `- **提交时间**：${formatLocalTime(params.submittedAt)}`,
+    `- **累计回复**：第 ${params.totalResponses} 份`,
+  ]
+  if (params.summaryText.trim()) {
+    lines.push('', params.summaryText.trim())
+  }
+  lines.push(
+    '',
+    buildOpenFormCard(
+      {
+        formId: params.formId,
+        responseId: params.responseId,
+        tab: 'responses',
+      },
+      '查看回复详情',
+    ),
+  )
+  const mdText = lines.join('\n')
+
+  try {
+    const bot = await ensureBot(params.operatorToken ?? null)
+    const token = bot?.token || params.operatorToken
+    if (!token) return false
+    const client = await makeClient(token)
+    if (!client) return false
+    await client.post('/api/dialog/msg/sendtext', {
+      dialog_id: params.dialogId,
+      text: mdText,
+      text_type: 'md',
+    })
+    return true
+  } catch (e) {
+    console.error('[forms] pushGroupSubmissionCard failed:', (e as Error).message)
+    return false
+  }
+}
+
+/** 提交后自动在指定项目创建 DooTask 任务（优先用 bot_token，无权时回退 operatorToken） */
+export async function createAutomatedSubmissionTask(params: {
+  projectId: number
+  name: string
+  content: string
+  ownerIds?: Array<number>
+  operatorToken?: string | null
+}): Promise<{ taskId: number; name: string } | null> {
+  if (!params.projectId || params.projectId <= 0) return null
+
+  const bot = await ensureBot(params.operatorToken ?? null)
+  const candidateTokens = [bot?.token, params.operatorToken].filter(
+    (t): t is string => Boolean(t && t.trim()),
+  )
+  if (candidateTokens.length === 0) {
+    if (process.env.NODE_ENV !== 'production') {
+      return createDooTaskTask(null, {
+        projectId: params.projectId,
+        name: params.name,
+        content: params.content,
+        ownerIds: params.ownerIds,
+      })
+    }
+    return null
+  }
+
+  for (const tk of candidateTokens) {
+    try {
+      return await createDooTaskTask(tk, {
+        projectId: params.projectId,
+        name: params.name,
+        content: params.content,
+        ownerIds: params.ownerIds,
+      })
+    } catch (e) {
+      console.error(
+        '[forms] createAutomatedSubmissionTask attempt failed:',
+        (e as Error).message,
+      )
+    }
+  }
+  return null
+}
+
 /** 构造 DooTask 聊天卡片内的 open-micro-app 按钮，点击直达表单/回复详情（menu key = detail） */
 export function buildOpenFormCard(
   query: Record<string, string>,
@@ -510,6 +749,7 @@ export async function sendSubmissionNotifications(params: {
   notifyUserIds: Array<number>
   formTitle: string
   submitterName: string
+  receiptCode?: string | null
   submittedAt: string
   totalResponses: number
   summaryText: string
@@ -520,6 +760,7 @@ export async function sendSubmissionNotifications(params: {
   const lines = [
     `**【表单新回复】${params.formTitle}**`,
     `- **提交人**：${params.submitterName}`,
+    ...(params.receiptCode ? [`- **回执编号**：\`${params.receiptCode}\``] : []),
     `- **提交时间**：${formatLocalTime(params.submittedAt)}`,
     `- **累计回复**：第 ${params.totalResponses} 份`,
   ]

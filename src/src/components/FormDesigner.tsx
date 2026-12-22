@@ -38,12 +38,17 @@ import { pickDooTaskUsers, showToast } from '#/lib/dootask'
 import { useLocale } from '#/lib/i18n'
 import type {
   AccessMode,
+  DooTaskDialogLite,
+  DooTaskProjectLite,
   FieldType,
   FormField,
   FormSettings,
   UserLite,
 } from '#/lib/types'
-import { validateSubmissionAnswers } from '#/lib/validation'
+import {
+  DEFAULT_TASK_TITLE_TEMPLATE,
+  validateSubmissionAnswers,
+} from '#/lib/validation'
 
 interface FormDesignerProps {
   formId: string
@@ -110,11 +115,21 @@ export function FormDesigner({
   const [expandedConditionId, setExpandedConditionId] = useState<string | null>(null)
   const [resolvedUsers, setResolvedUsers] = useState<Record<number, UserLite>>({})
   const [sendingTest, setSendingTest] = useState(false)
+  const [dialogs, setDialogs] = useState<Array<DooTaskDialogLite>>([])
+  const [projects, setProjects] = useState<Array<DooTaskProjectLite>>([])
 
-  const notifyIdsKey = (settings.notifyUserIds ?? []).join(',')
+  const allUserIdsKey = [
+    ...(settings.notifyUserIds ?? []),
+    ...(settings.taskOwnerIds ?? []),
+  ].join(',')
   useEffect(() => {
     if (mode !== 'settings') return
-    const ids = settings.notifyUserIds ?? []
+    const ids = Array.from(
+      new Set([
+        ...(settings.notifyUserIds ?? []),
+        ...(settings.taskOwnerIds ?? []),
+      ]),
+    )
     if (ids.length === 0) return
     let cancelled = false
     formsApi
@@ -128,7 +143,31 @@ export function FormDesigner({
     return () => {
       cancelled = true
     }
-  }, [mode, notifyIdsKey, settings.notifyUserIds])
+  }, [mode, allUserIdsKey, settings.notifyUserIds, settings.taskOwnerIds])
+
+  useEffect(() => {
+    if (mode !== 'settings') return
+    let cancelled = false
+    if (dialogs.length === 0) {
+      formsApi
+        .listDialogs()
+        .then((res) => {
+          if (!cancelled) setDialogs(res.items)
+        })
+        .catch(() => {})
+    }
+    if (projects.length === 0) {
+      formsApi
+        .listProjects()
+        .then((res) => {
+          if (!cancelled) setProjects(res.items)
+        })
+        .catch(() => {})
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [mode, dialogs.length, projects.length])
 
   const addField = (type: FieldType) => {
     const labelItem = FIELD_PALETTE.find((p) => p.type === type)
@@ -233,6 +272,27 @@ export function FormDesigner({
       onSettingsChange({
         ...settings,
         notifyUserIds: picked.map((u) => u.userid),
+      })
+    }
+
+    const handlePickTaskOwners = async () => {
+      const picked = await pickDooTaskUsers({
+        selected: settings.taskOwnerIds ?? [],
+        projectId: settings.targetProjectId || undefined,
+        max: 5,
+      })
+      if (!picked) {
+        await showToast('info', '请在 DooTask 内使用选人器选择默认负责人')
+        return
+      }
+      setResolvedUsers((prev) => {
+        const next = { ...prev }
+        for (const u of picked) next[u.userid] = u
+        return next
+      })
+      onSettingsChange({
+        ...settings,
+        taskOwnerIds: picked.map((u) => u.userid),
       })
     }
 
@@ -493,6 +553,195 @@ export function FormDesigner({
                 {sendingTest ? t('sendingTestNotify') : t('sendTestNotify')}
               </button>
             </div>
+          </div>
+        </div>
+
+        {/* v0.2.0 提交后自动触发动作 */}
+        <div className="rounded-2xl bg-block p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-foreground">
+            {t('autoSectionTitle')}
+          </h3>
+
+          {/* 自动化 1：自动推群 */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-sm font-medium">{t('autoPushGroup')}</div>
+                <div className="text-xs text-text-2">{t('autoPushGroupDesc')}</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(settings.autoPushGroupEnabled)}
+                onClick={() =>
+                  onSettingsChange({
+                    ...settings,
+                    autoPushGroupEnabled: !settings.autoPushGroupEnabled,
+                  })
+                }
+                className="fm-switch"
+              />
+            </div>
+
+            {settings.autoPushGroupEnabled ? (
+              <div className="space-y-1.5 rounded-xl bg-block-2 p-3.5">
+                <label className="text-xs font-medium text-text-2">
+                  {t('selectGroup')}
+                </label>
+                <select
+                  className="fm-input bg-block"
+                  value={settings.targetDialogId ?? ''}
+                  onChange={(e) => {
+                    const id = Number(e.target.value) || null
+                    const found = dialogs.find((d) => d.id === id)
+                    onSettingsChange({
+                      ...settings,
+                      targetDialogId: id,
+                      targetDialogName: found?.name ?? '',
+                    })
+                  }}
+                >
+                  <option value="">-- {t('selectGroup')} --</option>
+                  {dialogs.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                  {settings.targetDialogId &&
+                  !dialogs.some((d) => d.id === settings.targetDialogId) ? (
+                    <option value={settings.targetDialogId}>
+                      {settings.targetDialogName || `群组 #${settings.targetDialogId}`}
+                    </option>
+                  ) : null}
+                </select>
+              </div>
+            ) : null}
+          </div>
+
+          {/* 自动化 2：自动在指定项目创建 DooTask 任务 */}
+          <div className="space-y-3 pt-3 border-t border-separator">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-sm font-medium">{t('autoCreateTask')}</div>
+                <div className="text-xs text-text-2">{t('autoCreateTaskDesc')}</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(settings.autoCreateTaskEnabled)}
+                onClick={() =>
+                  onSettingsChange({
+                    ...settings,
+                    autoCreateTaskEnabled: !settings.autoCreateTaskEnabled,
+                  })
+                }
+                className="fm-switch"
+              />
+            </div>
+
+            {settings.autoCreateTaskEnabled ? (
+              <div className="space-y-3 rounded-xl bg-block-2 p-3.5">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-text-2">
+                    {t('selectProject')}
+                  </label>
+                  <select
+                    className="fm-input bg-block"
+                    value={settings.targetProjectId ?? ''}
+                    onChange={(e) => {
+                      const id = Number(e.target.value) || null
+                      const found = projects.find((p) => p.id === id)
+                      onSettingsChange({
+                        ...settings,
+                        targetProjectId: id,
+                        targetProjectName: found?.name ?? '',
+                      })
+                    }}
+                  >
+                    <option value="">-- {t('selectProject')} --</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                    {settings.targetProjectId &&
+                    !projects.some((p) => p.id === settings.targetProjectId) ? (
+                      <option value={settings.targetProjectId}>
+                        {settings.targetProjectName || `项目 #${settings.targetProjectId}`}
+                      </option>
+                    ) : null}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-text-2">
+                    {t('taskTitleTemplateLabel')}
+                  </label>
+                  <input
+                    type="text"
+                    className="fm-input bg-block text-xs"
+                    placeholder={DEFAULT_TASK_TITLE_TEMPLATE}
+                    value={settings.taskTitleTemplate ?? DEFAULT_TASK_TITLE_TEMPLATE}
+                    onChange={(e) =>
+                      onSettingsChange({
+                        ...settings,
+                        taskTitleTemplate: e.target.value,
+                      })
+                    }
+                  />
+                  <div className="text-[11px] text-text-3">
+                    {t('taskTitleTemplateHint')}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-text-2">
+                      {t('taskOwnersLabel')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handlePickTaskOwners()}
+                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+                    >
+                      <Users className="h-3 w-3" />
+                      {t('pickUsers')}
+                    </button>
+                  </div>
+                  {(settings.taskOwnerIds?.length ?? 0) > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {settings.taskOwnerIds!.map((uid) => {
+                        const profile = resolvedUsers[uid]
+                        const displayName = profile?.nickname || `用户#${uid}`
+                        return (
+                          <span
+                            key={uid}
+                            className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary-text"
+                          >
+                            <span>{displayName}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSettingsChange({
+                                  ...settings,
+                                  taskOwnerIds: (settings.taskOwnerIds ?? []).filter(
+                                    (id) => id !== uid,
+                                  ),
+                                })
+                              }
+                              className="rounded-full p-0.5 hover:bg-fill"
+                              aria-label="Remove owner"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        )
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
@@ -863,33 +1112,82 @@ export function FormDesigner({
                 field.type === 'checkbox' ||
                 field.type === 'select' ? (
                   <div className="space-y-2 rounded-xl bg-block-2 p-3">
-                    {(field.options ?? []).map((opt, optIdx) => (
-                      <div key={optIdx} className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          className="fm-input flex-1 h-8 text-xs"
-                          value={opt}
-                          onChange={(e) => {
-                            const nextOpts = [...(field.options ?? [])]
-                            nextOpts[optIdx] = e.target.value
-                            updateField(idx, { options: nextOpts })
-                          }}
-                        />
-                        <button
-                          type="button"
-                          disabled={(field.options?.length ?? 0) <= 1}
-                          onClick={() => {
-                            const nextOpts = (field.options ?? []).filter(
-                              (_, i) => i !== optIdx,
-                            )
-                            updateField(idx, { options: nextOpts })
-                          }}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-3 fm-hover-fill disabled:opacity-35"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                    {(field.options ?? []).map((opt, optIdx) => {
+                      const quotaVal = field.optionQuotas?.[opt]
+                      return (
+                        <div key={optIdx} className="flex items-center gap-1.5 sm:gap-2">
+                          <input
+                            type="text"
+                            className="fm-input flex-1 h-8 text-xs min-w-0"
+                            value={opt}
+                            onChange={(e) => {
+                              const nextLabel = e.target.value
+                              const nextOpts = [...(field.options ?? [])]
+                              nextOpts[optIdx] = nextLabel
+                              const nextQuotas = field.optionQuotas
+                                ? { ...field.optionQuotas }
+                                : undefined
+                              if (nextQuotas && opt in nextQuotas && nextLabel !== opt) {
+                                nextQuotas[nextLabel] = nextQuotas[opt]
+                                delete nextQuotas[opt]
+                              }
+                              updateField(idx, {
+                                options: nextOpts,
+                                optionQuotas: nextQuotas,
+                              })
+                            }}
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            className="fm-input w-20 sm:w-24 h-8 text-xs shrink-0"
+                            placeholder={t('optionQuotaPlaceholder')}
+                            title={t('optionQuotaPlaceholder')}
+                            value={quotaVal ?? ''}
+                            onChange={(e) => {
+                              const n = Number.parseInt(e.target.value, 10)
+                              const nextQuotas = { ...(field.optionQuotas ?? {}) }
+                              if (Number.isInteger(n) && n > 0) {
+                                nextQuotas[opt] = n
+                              } else {
+                                delete nextQuotas[opt]
+                              }
+                              updateField(idx, {
+                                optionQuotas:
+                                  Object.keys(nextQuotas).length > 0
+                                    ? nextQuotas
+                                    : undefined,
+                              })
+                            }}
+                          />
+                          <button
+                            type="button"
+                            disabled={(field.options?.length ?? 0) <= 1}
+                            onClick={() => {
+                              const nextOpts = (field.options ?? []).filter(
+                                (_, i) => i !== optIdx,
+                              )
+                              const nextQuotas = field.optionQuotas
+                                ? { ...field.optionQuotas }
+                                : undefined
+                              if (nextQuotas && opt in nextQuotas) {
+                                delete nextQuotas[opt]
+                              }
+                              updateField(idx, {
+                                options: nextOpts,
+                                optionQuotas:
+                                  nextQuotas && Object.keys(nextQuotas).length > 0
+                                    ? nextQuotas
+                                    : undefined,
+                              })
+                            }}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-3 fm-hover-fill disabled:opacity-35 shrink-0"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )
+                    })}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <button
                         type="button"

@@ -13,8 +13,10 @@ import type {
 import {
   extractOtherOptionText,
   formatOptionDisplay,
+  generateReceiptCode,
   isOtherOptionValue,
   normalizeSettings,
+  validateOptionQuotas,
 } from '#/lib/validation'
 
 interface FormRow {
@@ -41,6 +43,7 @@ interface ResponseRow {
   submitter_avatar: string
   is_anonymous: number
   client_fingerprint: string | null
+  receipt_code?: string | null
   linked_task_id: number | null
   linked_project_id: number | null
   linked_task_title: string | null
@@ -89,6 +92,7 @@ function rowToResponse(row: ResponseRow): FormResponseDTO {
     submitterName: row.submitter_name,
     submitterAvatar: row.submitter_avatar || undefined,
     isAnonymous: Boolean(row.is_anonymous),
+    receiptCode: row.receipt_code ?? null,
     linkedTaskId: row.linked_task_id,
     linkedProjectId: row.linked_project_id,
     linkedTaskTitle: row.linked_task_title,
@@ -130,6 +134,42 @@ export function listForms(params?: {
   return rows.map(rowToForm)
 }
 
+/** 统计指定表单下各选项已被选择次数，用于选项名额上限实时展示与强校验 */
+export function computeOptionUsage(
+  formId: string,
+  fields: Array<FormField>,
+): Record<string, Record<string, number>> {
+  const quotaFields = fields.filter(
+    (f) =>
+      f.type === 'radio' || f.type === 'checkbox' || f.type === 'select',
+  )
+  if (quotaFields.length === 0) return {}
+
+  const db = getDb()
+  const rows = db
+    .prepare('SELECT answers_json FROM form_responses WHERE form_id = ?')
+    .all(formId) as Array<{ answers_json: string }>
+
+  const usage: Record<string, Record<string, number>> = {}
+  for (const f of quotaFields) {
+    usage[f.id] = {}
+  }
+
+  for (const r of rows) {
+    const answers = safeParseJson<Record<string, unknown>>(r.answers_json, {})
+    for (const f of quotaFields) {
+      const val = answers[f.id]
+      if (val === undefined || val === null || val === '') continue
+      const selected = Array.isArray(val) ? val.map(String) : [String(val)]
+      for (const opt of selected) {
+        if (isOtherOptionValue(opt)) continue
+        usage[f.id][opt] = (usage[f.id][opt] ?? 0) + 1
+      }
+    }
+  }
+  return usage
+}
+
 export function getFormById(id: string): FormDTO | null {
   const db = getDb()
   const row = db
@@ -138,7 +178,10 @@ export function getFormById(id: string): FormDTO | null {
        FROM forms f WHERE f.id = ?`,
     )
     .get(id) as FormRow | undefined
-  return row ? rowToForm(row) : null
+  if (!row) return null
+  const form = rowToForm(row)
+  form.optionUsage = computeOptionUsage(form.id, form.fields)
+  return form
 }
 
 export function getFormByShareToken(token: string): FormDTO | null {
@@ -149,7 +192,10 @@ export function getFormByShareToken(token: string): FormDTO | null {
        FROM forms f WHERE f.share_token = ?`,
     )
     .get(token) as FormRow | undefined
-  return row ? rowToForm(row) : null
+  if (!row) return null
+  const form = rowToForm(row)
+  form.optionUsage = computeOptionUsage(form.id, form.fields)
+  return form
 }
 
 export function toPublicFormDTO(form: FormDTO, passwordUnlocked = false): PublicFormDTO {
@@ -190,6 +236,7 @@ export function toPublicFormDTO(form: FormDTO, passwordUnlocked = false): Public
     successMessage:
       form.settings.successMessage || '提交成功，感谢您的参与！',
     responseCount: form.responseCount,
+    optionUsage: unlocked ? (form.optionUsage ?? {}) : {},
     acceptingResponses: closedReason === null,
     closedReason,
   }
@@ -335,6 +382,18 @@ export function hasSubmittedBefore(params: {
   return false
 }
 
+function allocateUniqueReceiptCode(): string {
+  const db = getDb()
+  for (let i = 0; i < 10; i++) {
+    const code = generateReceiptCode()
+    const hit = db
+      .prepare('SELECT 1 FROM form_responses WHERE receipt_code = ? LIMIT 1')
+      .get(code)
+    if (!hit) return code
+  }
+  return `${generateReceiptCode()}${crypto.randomBytes(1).toString('hex').toUpperCase()}`
+}
+
 export function createResponse(input: {
   formId: string
   answers: Record<string, unknown>
@@ -346,14 +405,15 @@ export function createResponse(input: {
 }): FormResponseDTO {
   const db = getDb()
   const id = genId('rsp')
+  const receiptCode = allocateUniqueReceiptCode()
   const now = new Date().toISOString()
 
   db.prepare(
     `INSERT INTO form_responses (
       id, form_id, answers_json, submitter_id, submitter_name,
-      submitter_avatar, is_anonymous, client_fingerprint,
+      submitter_avatar, is_anonymous, client_fingerprint, receipt_code,
       linked_task_id, linked_project_id, linked_task_title, submitted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
   ).run(
     id,
     input.formId,
@@ -363,10 +423,84 @@ export function createResponse(input: {
     input.isAnonymous ? '' : (input.submitterAvatar ?? ''),
     input.isAnonymous ? 1 : 0,
     input.clientFingerprint?.trim() || null,
+    receiptCode,
     now,
   )
 
   return getResponseById(input.formId, id)!
+}
+
+/**
+ * 事务级安全提交：在 SQLite 事务内实时重算总份数上限与选项名额上限，
+ * 严防并发超报，成功后返回新回复及最新累计份数。
+ */
+export function createResponseTransactional(input: {
+  form: FormDTO
+  answers: Record<string, unknown>
+  submitterId?: number | null
+  submitterName: string
+  submitterAvatar?: string
+  isAnonymous: boolean
+  clientFingerprint?: string | null
+}):
+  | { ok: true; response: FormResponseDTO; totalResponses: number }
+  | {
+      ok: false
+      code: 'QUOTA_REACHED' | 'VALIDATION_ERROR'
+      error: string
+      errors?: Record<string, string>
+    } {
+  const db = getDb()
+  const runTx = db.transaction(() => {
+    const countRow = db
+      .prepare('SELECT COUNT(*) AS cnt FROM form_responses WHERE form_id = ?')
+      .get(input.form.id) as { cnt: number }
+    const currentCount = countRow.cnt
+
+    if (
+      input.form.settings.maxResponses &&
+      currentCount >= input.form.settings.maxResponses
+    ) {
+      return {
+        ok: false as const,
+        code: 'QUOTA_REACHED' as const,
+        error: '该表单已达到收集份数上限',
+      }
+    }
+
+    const usage = computeOptionUsage(input.form.id, input.form.fields)
+    const quotaErrors = validateOptionQuotas(
+      input.form.fields,
+      input.answers,
+      usage,
+    )
+    if (Object.keys(quotaErrors).length > 0) {
+      return {
+        ok: false as const,
+        code: 'VALIDATION_ERROR' as const,
+        error: '部分选项名额已满，请重新选择',
+        errors: quotaErrors,
+      }
+    }
+
+    const response = createResponse({
+      formId: input.form.id,
+      answers: input.answers,
+      submitterId: input.submitterId,
+      submitterName: input.submitterName,
+      submitterAvatar: input.submitterAvatar,
+      isAnonymous: input.isAnonymous,
+      clientFingerprint: input.clientFingerprint,
+    })
+
+    return {
+      ok: true as const,
+      response,
+      totalResponses: currentCount + 1,
+    }
+  })
+
+  return runTx()
 }
 
 export function listResponses(params: {
@@ -385,8 +519,8 @@ export function listResponses(params: {
 
   if (params.keyword && params.keyword.trim()) {
     const kw = `%${params.keyword.trim()}%`
-    where.push('(submitter_name LIKE ? OR answers_json LIKE ?)')
-    args.push(kw, kw)
+    where.push('(submitter_name LIKE ? OR answers_json LIKE ? OR receipt_code LIKE ?)')
+    args.push(kw, kw, kw)
   }
 
   const totalRow = db
@@ -681,6 +815,7 @@ export function exportResponsesCsv(formId: string): { filename: string; csv: str
 
   const headers = [
     '回复ID',
+    '回执编号',
     '提交时间',
     '提交人',
     '关联任务ID',
@@ -692,6 +827,7 @@ export function exportResponsesCsv(formId: string): { filename: string; csv: str
     const answers = safeParseJson<Record<string, unknown>>(r.answers_json, {})
     const rowCells = [
       r.id,
+      r.receipt_code ?? '',
       r.submitted_at,
       r.is_anonymous ? '匿名成员' : r.submitter_name,
       r.linked_task_id ?? '',

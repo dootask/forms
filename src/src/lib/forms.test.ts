@@ -19,8 +19,11 @@ import {
 import { exportResponsesCsv } from '#/lib/repo/forms'
 import type { FormField } from '#/lib/types'
 import {
+  generateReceiptCode,
   isFieldVisible,
   makeOtherOptionValue,
+  renderTaskTitleTemplate,
+  validateOptionQuotas,
   validateSubmissionAnswers,
 } from '#/lib/validation'
 
@@ -513,5 +516,130 @@ describe('Forms core logic', () => {
       if (prev === undefined) delete process.env.DOOTASK_APP_ID
       else process.env.DOOTASK_APP_ID = prev
     }
+  })
+
+  it('enforces per-option quotas transactionally, generates receipt codes, and renders task title templates', async () => {
+    // 1. Receipt code format (no confusing 0/O/1/I)
+    const code = generateReceiptCode(new Date('2026-12-22T08:00:00Z'))
+    expect(code).toMatch(/^FM-20261222-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/)
+
+    // 2. Task title template variable substitution
+    const fields: Array<FormField> = [
+      {
+        id: 'f_slot',
+        type: 'radio',
+        title: '活动场次',
+        required: true,
+        options: ['上午场', '下午场'],
+        optionQuotas: { 上午场: 1 },
+      },
+      { id: 'f_topic', type: 'text', title: '主题', required: true },
+    ]
+    const rendered = renderTaskTitleTemplate(
+      '[{{form_title}}] {{submitter}} - {{field:f_topic}} ({{receipt_code}})',
+      {
+        formTitle: '技术沙龙报名',
+        submitter: '张三',
+        receiptCode: 'FM-20261222-A7K9',
+        answers: { f_slot: '上午场', f_topic: 'AI 工程化' },
+        fields,
+      },
+    )
+    expect(rendered).toBe('[技术沙龙报名] 张三 - AI 工程化 (FM-20261222-A7K9)')
+
+    // 3. Direct validateOptionQuotas unit check
+    const qErrs = validateOptionQuotas(
+      fields,
+      { f_slot: '上午场' },
+      { f_slot: { 上午场: 1 } },
+    )
+    expect(qErrs.f_slot).toContain('名额已满')
+
+    // 4. Transactional public submission quota enforcement + receiptCode + CSV
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer valid-token',
+    }
+    const createRes = await handleCreateForm(
+      new Request('http://localhost/apps/forms/api/forms', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          title: '名额限报测试',
+          status: 'published',
+          fields,
+          settings: { accessMode: 'public', notifyUserIds: [] },
+        }),
+      }),
+    )
+    expect(createRes.status).toBe(201)
+    const { form } = (await createRes.json()) as {
+      form: { id: string; shareToken: string }
+    }
+
+    // First submission for 上午场 (quota = 1) succeeds and returns receiptCode
+    const sub1 = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          submitterName: '报名者1',
+          answers: { f_slot: '上午场', f_topic: '主题1' },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(sub1.status).toBe(201)
+    const sub1Data = (await sub1.json()) as { receiptCode: string }
+    expect(sub1Data.receiptCode).toMatch(/^FM-\d{8}-[A-Z0-9]{4}$/)
+
+    // Public GET now reports optionUsage.f_slot['上午场'] === 1
+    const pubGet = await handleGetPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}`),
+      form.shareToken,
+    )
+    const pubData = (await pubGet.json()) as {
+      form: { optionUsage: Record<string, Record<string, number>> }
+    }
+    expect(pubData.form.optionUsage.f_slot['上午场']).toBe(1)
+
+    // Second submission for 上午场 MUST be rejected with 400 VALIDATION_ERROR
+    const sub2 = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          submitterName: '报名者2',
+          answers: { f_slot: '上午场', f_topic: '主题2' },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(sub2.status).toBe(400)
+    const sub2Data = (await sub2.json()) as {
+      code: string
+      details: Record<string, string>
+    }
+    expect(sub2Data.code).toBe('VALIDATION_ERROR')
+    expect(sub2Data.details.f_slot).toContain('名额已满')
+
+    // Unlimited option 下午场 still succeeds
+    const sub3 = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          submitterName: '报名者3',
+          answers: { f_slot: '下午场', f_topic: '主题3' },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(sub3.status).toBe(201)
+
+    // CSV export includes receipt code
+    const csv = exportResponsesCsv(form.id)
+    expect(csv?.csv).toContain('回执编号')
+    expect(csv?.csv).toContain(sub1Data.receiptCode)
   })
 })

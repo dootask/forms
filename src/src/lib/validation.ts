@@ -29,6 +29,8 @@ export function formatOptionDisplay(v: string): string {
   return v
 }
 
+export const DEFAULT_TASK_TITLE_TEMPLATE = '[{{form_title}}] {{submitter}} 的提交'
+
 export const DEFAULT_FORM_SETTINGS: FormSettings = {
   accessMode: 'public',
   anonymous: false,
@@ -38,6 +40,105 @@ export const DEFAULT_FORM_SETTINGS: FormSettings = {
   limitOnePerUser: false,
   successMessage: '',
   notifyUserIds: [],
+  autoPushGroupEnabled: false,
+  targetDialogId: null,
+  targetDialogName: '',
+  autoCreateTaskEnabled: false,
+  targetProjectId: null,
+  targetProjectName: '',
+  taskTitleTemplate: DEFAULT_TASK_TITLE_TEMPLATE,
+  taskOwnerIds: [],
+}
+
+const RECEIPT_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+/** 生成人类可读唯一填报回执编号，格式如 FM-20261222-A7K9（去除 0/O/1/I 等易混字符） */
+export function generateReceiptCode(now = new Date()): string {
+  const y = now.getFullYear()
+  const m = String(now.getMonth() + 1).padStart(2, '0')
+  const d = String(now.getDate()).padStart(2, '0')
+  let suffix = ''
+  for (let i = 0; i < 4; i++) {
+    suffix += RECEIPT_ALPHABET[Math.floor(Math.random() * RECEIPT_ALPHABET.length)]
+  }
+  return `FM-${y}${m}${d}-${suffix}`
+}
+
+/** 渲染自动创建任务的标题模板，支持 {{form_title}}、{{submitter}}、{{receipt_code}}、{{field:<fieldId>}} */
+export function renderTaskTitleTemplate(
+  template: string | undefined,
+  ctx: {
+    formTitle: string
+    submitter: string
+    receiptCode?: string | null
+    answers: Record<string, unknown>
+    fields: Array<FormField>
+  },
+): string {
+  const raw = template?.trim() || DEFAULT_TASK_TITLE_TEMPLATE
+  const formatVal = (fieldId: string): string => {
+    const val = ctx.answers[fieldId]
+    if (val === undefined || val === null || val === '') return ''
+    const field = ctx.fields.find((f) => f.id === fieldId)
+    if (field?.type === 'consent') return val === true ? '已同意' : '未勾选'
+    if (field?.type === 'signature') return '已签名'
+    if (field?.type === 'datetime') return String(val).replace('T', ' ')
+    if (Array.isArray(val)) {
+      return val
+        .map((item) =>
+          item && typeof item === 'object' && 'name' in item
+            ? String((item as { name: string }).name)
+            : formatOptionDisplay(String(item)),
+        )
+        .join('、')
+    }
+    return formatOptionDisplay(String(val))
+  }
+
+  return raw
+    .replace(/\{\{\s*form_title\s*\}\}/g, ctx.formTitle)
+    .replace(/\{\{\s*submitter\s*\}\}/g, ctx.submitter)
+    .replace(/\{\{\s*receipt_code\s*\}\}/g, ctx.receiptCode || '')
+    .replace(/\{\{\s*field:([^}\s]+)\s*\}\}/g, (_, fid: string) => formatVal(fid))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 180)
+}
+
+/** 校验单选 / 多选 / 下拉选项名额上限，返回超额字段的错误映射 */
+export function validateOptionQuotas(
+  fields: Array<FormField>,
+  sanitizedAnswers: Record<string, unknown>,
+  optionUsage: Record<string, Record<string, number>>,
+): Record<string, string> {
+  const errors: Record<string, string> = {}
+  for (const field of fields) {
+    if (
+      (field.type !== 'radio' &&
+        field.type !== 'checkbox' &&
+        field.type !== 'select') ||
+      !field.optionQuotas
+    ) {
+      continue
+    }
+    const val = sanitizedAnswers[field.id]
+    if (val === undefined || val === null || val === '') continue
+    const selected = Array.isArray(val) ? val.map(String) : [String(val)]
+    const usageForField = optionUsage[field.id] ?? {}
+
+    for (const opt of selected) {
+      if (isOtherOptionValue(opt)) continue
+      const limit = field.optionQuotas[opt]
+      if (typeof limit === 'number' && Number.isInteger(limit) && limit > 0) {
+        const used = usageForField[opt] ?? 0
+        if (used >= limit) {
+          errors[field.id] = `「${opt}」名额已满`
+          break
+        }
+      }
+    }
+  }
+  return errors
 }
 
 /**
@@ -403,6 +504,30 @@ export function normalizeSettings(input?: Partial<FormSettings> | null): FormSet
       )
     : []
 
+  const taskOwnerIds = Array.isArray(s.taskOwnerIds)
+    ? Array.from(
+        new Set(
+          s.taskOwnerIds
+            .map((v) => Number(v))
+            .filter((n) => Number.isInteger(n) && n > 0),
+        ),
+      )
+    : []
+
+  const targetDialogId =
+    typeof s.targetDialogId === 'number' &&
+    Number.isInteger(s.targetDialogId) &&
+    s.targetDialogId > 0
+      ? s.targetDialogId
+      : null
+
+  const targetProjectId =
+    typeof s.targetProjectId === 'number' &&
+    Number.isInteger(s.targetProjectId) &&
+    s.targetProjectId > 0
+      ? s.targetProjectId
+      : null
+
   return {
     accessMode,
     anonymous: Boolean(s.anonymous),
@@ -412,5 +537,18 @@ export function normalizeSettings(input?: Partial<FormSettings> | null): FormSet
     limitOnePerUser: Boolean(s.limitOnePerUser),
     successMessage: typeof s.successMessage === 'string' ? s.successMessage.trim() : '',
     notifyUserIds,
+    autoPushGroupEnabled: Boolean(s.autoPushGroupEnabled),
+    targetDialogId,
+    targetDialogName:
+      typeof s.targetDialogName === 'string' ? s.targetDialogName.trim() : '',
+    autoCreateTaskEnabled: Boolean(s.autoCreateTaskEnabled),
+    targetProjectId,
+    targetProjectName:
+      typeof s.targetProjectName === 'string' ? s.targetProjectName.trim() : '',
+    taskTitleTemplate:
+      typeof s.taskTitleTemplate === 'string' && s.taskTitleTemplate.trim()
+        ? s.taskTitleTemplate.trim()
+        : DEFAULT_TASK_TITLE_TEMPLATE,
+    taskOwnerIds,
   }
 }

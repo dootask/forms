@@ -44,6 +44,7 @@ export interface FormField {
   placeholder?: string
   required: boolean
   options?: Array<string>
+  optionQuotas?: Record<string, number>
   allowOther?: boolean
   ratingMax?: 5 | 10
   maxFiles?: number
@@ -62,6 +63,14 @@ export interface FormSettings {
   limitOnePerUser: boolean
   successMessage?: string
   notifyUserIds?: Array<number>
+  autoPushGroupEnabled?: boolean
+  targetDialogId?: number | null
+  targetDialogName?: string
+  autoCreateTaskEnabled?: boolean
+  targetProjectId?: number | null
+  targetProjectName?: string
+  taskTitleTemplate?: string
+  taskOwnerIds?: Array<number>
 }
 
 export interface FormDTO {
@@ -75,6 +84,7 @@ export interface FormDTO {
   creatorId: number
   creatorName: string
   responseCount: number
+  optionUsage?: Record<string, Record<string, number>>
   createdAt: string
   updatedAt: string
 }
@@ -95,6 +105,7 @@ export interface PublicFormDTO {
   limitOnePerUser: boolean
   successMessage: string
   responseCount: number
+  optionUsage?: Record<string, Record<string, number>>
   acceptingResponses: boolean
   closedReason?: 'not_published' | 'paused' | 'archived' | 'quota_reached' | 'deadline_passed' | null
 }
@@ -107,6 +118,7 @@ export interface FormResponseDTO {
   submitterName: string
   submitterAvatar?: string
   isAnonymous: boolean
+  receiptCode?: string | null
   linkedTaskId: number | null
   linkedProjectId: number | null
   linkedTaskTitle?: string | null
@@ -167,6 +179,13 @@ export interface DooTaskProjectLite {
   name: string
   desc?: string
   personal?: number
+}
+
+export interface DooTaskDialogLite {
+  id: number
+  name: string
+  type?: string
+  people?: number
 }
 
 export interface FormTemplate {

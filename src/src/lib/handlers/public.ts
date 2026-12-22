@@ -1,12 +1,22 @@
 import { badRequest, notFound, readJson, tokenFrom, tryResolveUser } from '#/lib/auth'
-import { sendSubmissionNotifications } from '#/lib/dootask-server'
 import {
-  createResponse,
+  createAutomatedSubmissionTask,
+  pushGroupSubmissionCard,
+  sendSubmissionNotifications,
+} from '#/lib/dootask-server'
+import {
+  createResponseTransactional,
   getFormByShareToken,
   hasSubmittedBefore,
+  linkResponseTask,
   toPublicFormDTO,
 } from '#/lib/repo/forms'
-import { validateSubmissionAnswers } from '#/lib/validation'
+import type { FormField } from '#/lib/types'
+import {
+  formatOptionDisplay,
+  renderTaskTitleTemplate,
+  validateSubmissionAnswers,
+} from '#/lib/validation'
 
 /**
  * 公开获取表单定义（免 DooTask 登录）：
@@ -136,8 +146,8 @@ export async function handleSubmitPublicForm(
     ? '匿名成员'
     : resolvedUser?.nickname || body.submitterName?.trim() || '外部访客'
 
-  const created = createResponse({
-    formId: form.id,
+  const txRes = createResponseTransactional({
+    form,
     answers: validation.sanitizedAnswers,
     submitterId: resolvedUser?.userid ?? null,
     submitterName,
@@ -145,33 +155,126 @@ export async function handleSubmitPublicForm(
     isAnonymous,
     clientFingerprint: fingerprint,
   })
+  if (!txRes.ok) {
+    return badRequest(txRes.error, txRes.code, txRes.errors)
+  }
 
-  if (form.settings.notifyUserIds && form.settings.notifyUserIds.length > 0) {
-    const summaryLines = form.fields
-      .slice(0, 4)
+  let finalResponse = txRes.response
+  const operatorToken = tokenFrom(request)
+
+  const formatFieldVal = (f: FormField, v: unknown): string => {
+    if (f.type === 'consent') return v === true ? '已同意' : '未勾选'
+    if (f.type === 'signature') return '已签名'
+    if (f.type === 'datetime') return String(v).replace('T', ' ')
+    if (Array.isArray(v)) {
+      return v
+        .map((item) =>
+          item && typeof item === 'object' && 'name' in item
+            ? String((item as { name: string }).name)
+            : formatOptionDisplay(String(item)),
+        )
+        .join('、')
+    }
+    return formatOptionDisplay(String(v))
+  }
+
+  // 自动化 1：在指定项目自动创建 DooTask 任务并关联 taskId
+  if (
+    form.settings.autoCreateTaskEnabled &&
+    form.settings.targetProjectId
+  ) {
+    const taskName = renderTaskTitleTemplate(form.settings.taskTitleTemplate, {
+      formTitle: form.title,
+      submitter: submitterName,
+      receiptCode: finalResponse.receiptCode,
+      answers: validation.sanitizedAnswers,
+      fields: form.fields,
+    })
+    const qaHtml = form.fields
+      .filter((f) => f.type !== 'section')
       .map((f) => {
         const v = validation.sanitizedAnswers[f.id]
-        if (v === undefined) return null
-        return `- **${f.title}**：${Array.isArray(v) ? v.join('、') : String(v)}`
+        const txt = v === undefined ? '（未填写）' : formatFieldVal(f, v)
+        return `<p><strong>${f.title}：</strong>${txt}</p>`
       })
-      .filter(Boolean)
-      .join('\n')
+      .join('')
+    const taskContent = [
+      `<p><strong>来源表单：</strong>${form.title}</p>`,
+      `<p><strong>回执编号：</strong>${finalResponse.receiptCode ?? ''}</p>`,
+      `<p><strong>提交人：</strong>${submitterName}</p>`,
+      `<hr/>`,
+      qaHtml,
+    ].join('')
+
+    const autoTask = await createAutomatedSubmissionTask({
+      projectId: form.settings.targetProjectId,
+      name: taskName,
+      content: taskContent,
+      ownerIds: form.settings.taskOwnerIds,
+      operatorToken,
+    })
+    if (autoTask) {
+      const linked = linkResponseTask({
+        formId: form.id,
+        responseId: finalResponse.id,
+        taskId: autoTask.taskId,
+        projectId: form.settings.targetProjectId,
+        taskTitle: autoTask.name,
+      })
+      if (linked) finalResponse = linked
+    }
+  }
+
+  const summaryLines = form.fields
+    .filter((f) => f.type !== 'section')
+    .slice(0, 4)
+    .map((f) => {
+      const v = validation.sanitizedAnswers[f.id]
+      if (v === undefined) return null
+      return `- **${f.title}**：${formatFieldVal(f, v)}`
+    })
+    .filter(Boolean)
+    .join('\n')
+
+  // 自动化 2：自动推送摘要卡片到目标群组
+  if (
+    form.settings.autoPushGroupEnabled &&
+    form.settings.targetDialogId
+  ) {
+    void pushGroupSubmissionCard({
+      dialogId: form.settings.targetDialogId,
+      formId: form.id,
+      responseId: finalResponse.id,
+      formTitle: form.title,
+      submitterName,
+      receiptCode: finalResponse.receiptCode,
+      submittedAt: finalResponse.submittedAt,
+      totalResponses: txRes.totalResponses,
+      summaryText: summaryLines,
+      operatorToken,
+    })
+  }
+
+  if (form.settings.notifyUserIds && form.settings.notifyUserIds.length > 0) {
     void sendSubmissionNotifications({
       formId: form.id,
-      responseId: created.id,
+      responseId: finalResponse.id,
       notifyUserIds: form.settings.notifyUserIds,
       formTitle: form.title,
       submitterName,
-      submittedAt: created.submittedAt,
-      totalResponses: form.responseCount + 1,
+      receiptCode: finalResponse.receiptCode,
+      submittedAt: finalResponse.submittedAt,
+      totalResponses: txRes.totalResponses,
       summaryText: summaryLines,
-      operatorToken: tokenFrom(request),
+      operatorToken,
     })
   }
 
   return Response.json(
     {
-      response: created,
+      response: finalResponse,
+      receiptCode: finalResponse.receiptCode,
+      linkedTaskId: finalResponse.linkedTaskId,
       successMessage: form.settings.successMessage || '提交成功，感谢您的参与！',
     },
     { status: 201 },
