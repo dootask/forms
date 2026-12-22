@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlignLeft,
   ArrowDown,
@@ -117,6 +117,8 @@ export function FormDesigner({
   const [sendingTest, setSendingTest] = useState(false)
   const [dialogs, setDialogs] = useState<Array<DooTaskDialogLite>>([])
   const [projects, setProjects] = useState<Array<DooTaskProjectLite>>([])
+  const dialogsLoadedRef = useRef(false)
+  const projectsLoadedRef = useRef(false)
 
   const allUserIdsKey = [
     ...(settings.notifyUserIds ?? []),
@@ -146,28 +148,38 @@ export function FormDesigner({
   }, [mode, allUserIdsKey, settings.notifyUserIds, settings.taskOwnerIds])
 
   useEffect(() => {
-    if (mode !== 'settings') return
+    if (mode !== 'settings' || dialogsLoadedRef.current) return
     let cancelled = false
-    if (dialogs.length === 0) {
-      formsApi
-        .listDialogs()
-        .then((res) => {
-          if (!cancelled) setDialogs(res.items)
-        })
-        .catch(() => {})
-    }
-    if (projects.length === 0) {
-      formsApi
-        .listProjects()
-        .then((res) => {
-          if (!cancelled) setProjects(res.items)
-        })
-        .catch(() => {})
-    }
+    formsApi
+      .listDialogs()
+      .then((res) => {
+        if (!cancelled) {
+          dialogsLoadedRef.current = true
+          setDialogs(res.items)
+        }
+      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [mode, dialogs.length, projects.length])
+  }, [mode])
+
+  useEffect(() => {
+    if (mode !== 'settings' || projectsLoadedRef.current) return
+    let cancelled = false
+    formsApi
+      .listProjects()
+      .then((res) => {
+        if (!cancelled) {
+          projectsLoadedRef.current = true
+          setProjects(res.items)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [mode])
 
   const addField = (type: FieldType) => {
     const labelItem = FIELD_PALETTE.find((p) => p.type === type)
