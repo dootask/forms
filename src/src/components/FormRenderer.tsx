@@ -50,11 +50,17 @@ export function scrollToFirstErrorField(
     const card = document.querySelector<HTMLElement>(`[data-field-id="${safeId}"]`)
     if (!card) return
     card.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    const focusable = card.querySelector<HTMLElement>(
-      'input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)',
-    )
-    if (focusable) {
-      focusable.focus({ preventScroll: true })
+    const isMobileEnv =
+      typeof window !== 'undefined' &&
+      (Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+        window.innerWidth < 768)
+    if (!isMobileEnv) {
+      const focusable = card.querySelector<HTMLElement>(
+        'input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)',
+      )
+      if (focusable) {
+        focusable.focus({ preventScroll: true })
+      }
     }
   })
 }

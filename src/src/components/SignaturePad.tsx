@@ -14,6 +14,15 @@ export function SignaturePad({ value, disabled, onChange }: SignaturePadProps) {
   const drawingRef = useRef(false)
   const hasStrokeRef = useRef(Boolean(value))
   const [hasStroke, setHasStroke] = useState(Boolean(value))
+  const [isTouchDevice, setIsTouchDevice] = useState(false)
+
+  useEffect(() => {
+    const coarse =
+      typeof window !== 'undefined' &&
+      (Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+        (navigator.maxTouchPoints ?? 0) > 0)
+    setIsTouchDevice(coarse)
+  }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -141,7 +150,11 @@ export function SignaturePad({ value, disabled, onChange }: SignaturePadProps) {
       {/* 固定高度底部栏，落笔前后高度 0px 抖动 */}
       <div className="flex h-8 min-h-8 items-center justify-between text-xs select-none">
         <span className={hasStroke ? 'text-primary-text font-medium' : 'text-text-3'}>
-          {hasStroke ? t('signedLabel') : t('signatureSubHint')}
+          {hasStroke
+            ? t('signedLabel')
+            : isTouchDevice
+              ? t('signatureSubHintTouch')
+              : t('signatureSubHintMouse')}
         </span>
         <button
           type="button"
