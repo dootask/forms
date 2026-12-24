@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import {
   AlertCircle,
@@ -14,7 +14,8 @@ import {
 import { FormRenderer, scrollToFirstErrorField } from '#/components/FormRenderer'
 import { ApiError, formsApi } from '#/lib/api'
 import { copyToClipboard, showToast } from '#/lib/dootask'
-import { useLocale } from '#/lib/i18n'
+import { parseEmbedSearchParams } from '#/lib/embed'
+import { setAppLocale, useLocale } from '#/lib/i18n'
 import {
   countPriorVisibleQuestions,
   findNextNonEmptyPageIndex,
@@ -47,6 +48,68 @@ function getOrCreateBrowserFingerprint(): string {
 function PublicFormFillPage() {
   const { token } = Route.useParams()
   const { t } = useLocale()
+  const embedRootRef = useRef<HTMLDivElement | null>(null)
+  const [embedParams, setEmbedParams] = useState(() => ({
+    embed: false,
+    hideHeader: false,
+    theme: null as 'light' | 'dark' | null,
+    lang: null as 'zh' | 'en' | null,
+  }))
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const parsed = parseEmbedSearchParams(window.location.search)
+    setEmbedParams(parsed)
+    if (parsed.theme) {
+      const root = document.documentElement
+      root.classList.remove('light', 'dark')
+      root.classList.add(parsed.theme)
+      root.style.colorScheme = parsed.theme
+    }
+    if (parsed.lang) {
+      setAppLocale(parsed.lang)
+    }
+  }, [token])
+
+  // iframe 嵌入模式下监听容器高度变化（50ms 防抖），向父窗口上报 dootask:forms:resize
+  useEffect(() => {
+    if (!embedParams.embed || typeof window === 'undefined' || window.parent === window) {
+      return
+    }
+    const el = embedRootRef.current
+    if (!el) return
+
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let lastHeight = -1
+
+    const reportHeight = () => {
+      const next = Math.ceil(el.getBoundingClientRect().height)
+      if (next > 0 && next !== lastHeight) {
+        lastHeight = next
+        window.parent.postMessage({ type: 'dootask:forms:resize', height: next }, '*')
+      }
+    }
+
+    const scheduleReport = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(reportHeight, 50)
+    }
+
+    reportHeight()
+
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(scheduleReport)
+      ro.observe(el)
+    }
+    window.addEventListener('resize', scheduleReport)
+
+    return () => {
+      if (timer) clearTimeout(timer)
+      ro?.disconnect()
+      window.removeEventListener('resize', scheduleReport)
+    }
+  }, [embedParams.embed])
 
   const [form, setForm] = useState<PublicFormDTO | null>(null)
   const [loading, setLoading] = useState(true)
@@ -218,6 +281,21 @@ function PublicFormFillPage() {
       )
       setSubmittedMsg(res.successMessage)
       setSubmittedReceipt(res.receiptCode ?? res.response?.receiptCode ?? null)
+      if (
+        embedParams.embed &&
+        typeof window !== 'undefined' &&
+        window.parent !== window
+      ) {
+        window.parent.postMessage(
+          {
+            type: 'dootask:forms:submitted',
+            formId: form.id,
+            responseId: res.response?.id ?? null,
+            receiptCode: res.receiptCode ?? res.response?.receiptCode ?? null,
+          },
+          '*',
+        )
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         setSubmitError(err.message)
@@ -252,8 +330,15 @@ function PublicFormFillPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-canvas py-6 px-4 fm-safe-bottom">
-      <div className="mx-auto max-w-2xl">
+    <div
+      ref={embedRootRef}
+      className={
+        embedParams.embed
+          ? 'bg-transparent p-2 sm:p-3'
+          : 'min-h-dvh bg-canvas py-6 px-4 fm-safe-bottom'
+      }
+    >
+      <div className={embedParams.embed ? 'w-full' : 'mx-auto max-w-2xl'}>
         {loading ? (
           <div className="rounded-2xl bg-block p-10 text-center text-sm text-text-3">
             {t('loading')}
@@ -406,7 +491,11 @@ function PublicFormFillPage() {
               description={form.description}
               fields={isMultiPage && currentPage ? currentPage.fields : form.fields}
               allFields={form.fields}
-              showHeader={!isMultiPage || currentPageIndex === 0}
+              showHeader={
+                embedParams.embed && embedParams.hideHeader
+                  ? false
+                  : !isMultiPage || currentPageIndex === 0
+              }
               pageTitle={isMultiPage && currentPage ? currentPage.title : undefined}
               pageDescription={
                 isMultiPage && currentPage ? currentPage.description : undefined

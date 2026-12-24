@@ -5,6 +5,11 @@ import {
   setTokenVerifierForTesting,
 } from '#/lib/dootask-server'
 import {
+  buildEmbedIframeCode,
+  buildEmbedUrl,
+  parseEmbedSearchParams,
+} from '#/lib/embed'
+import {
   handleCreateForm,
   handleExportCsv,
   handleGetFormStats,
@@ -854,5 +859,62 @@ describe('Forms core logic', () => {
     const dlBuf = Buffer.from(await dlRes.arrayBuffer())
     expect(dlBuf[0]).toBe(0x50)
     expect(dlBuf[1]).toBe(0x4b)
+  })
+
+  it('builds iframe embed URLs, HTML snippets, and parses embed search params accurately', () => {
+    expect(buildEmbedUrl('https://demo.dootask.com/', 'tok123')).toBe(
+      'https://demo.dootask.com/apps/forms/f/tok123?embed=1',
+    )
+
+    expect(
+      buildEmbedUrl('https://demo.dootask.com', 'tok123', {
+        hideHeader: true,
+        theme: 'dark',
+        lang: 'en',
+      }),
+    ).toBe(
+      'https://demo.dootask.com/apps/forms/f/tok123?embed=1&hideHeader=1&theme=dark&lang=en',
+    )
+
+    // theme: 'auto' is omitted from URL
+    expect(
+      buildEmbedUrl('http://localhost:2222', 'demo-satisfaction', {
+        hideHeader: false,
+        theme: 'auto',
+      }),
+    ).toBe('http://localhost:2222/apps/forms/f/demo-satisfaction?embed=1')
+
+    const html = buildEmbedIframeCode('http://localhost:2222', 'tok123', {
+      hideHeader: true,
+      theme: 'light',
+    })
+    expect(html).toBe(
+      '<iframe src="http://localhost:2222/apps/forms/f/tok123?embed=1&hideHeader=1&theme=light" width="100%" height="640" frameborder="0" style="border:0;border-radius:12px;"></iframe>',
+    )
+
+    expect(parseEmbedSearchParams('')).toEqual({
+      embed: false,
+      hideHeader: false,
+      theme: null,
+      lang: null,
+    })
+
+    expect(
+      parseEmbedSearchParams('?embed=1&hideHeader=1&theme=dark&lang=en-US'),
+    ).toEqual({
+      embed: true,
+      hideHeader: true,
+      theme: 'dark',
+      lang: 'en',
+    })
+
+    expect(
+      parseEmbedSearchParams('?embed=1&theme=invalid&lang=zh-CN'),
+    ).toEqual({
+      embed: true,
+      hideHeader: false,
+      theme: null,
+      lang: 'zh',
+    })
   })
 })
