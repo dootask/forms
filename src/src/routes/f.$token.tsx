@@ -131,7 +131,9 @@ function PublicFormFillPage() {
     }
   }
 
-  const handleNextStep = () => {
+  const handleNextStep = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.preventDefault()
+    e?.stopPropagation()
     if (!form || !currentPage) return
     setSubmitError(null)
     const pageCheck = validateSubmissionAnswers(
@@ -468,6 +470,7 @@ function PublicFormFillPage() {
 
                 {nextResolution.action === 'goto' ? (
                   <button
+                    key="step-next"
                     type="button"
                     onClick={handleNextStep}
                     className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
@@ -477,6 +480,7 @@ function PublicFormFillPage() {
                   </button>
                 ) : (
                   <button
+                    key="step-submit"
                     type="submit"
                     disabled={submitting}
                     className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"

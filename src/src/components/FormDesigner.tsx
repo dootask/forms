@@ -968,7 +968,30 @@ export function FormDesigner({
               ) : null}
               {previewNextRes.action === 'goto' ? (
                 <button
-                  type="submit"
+                  key="preview-step-next"
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (!previewCurrentPage) return
+                    const pageCheck = validateSubmissionAnswers(
+                      previewCurrentPage.fields,
+                      previewAnswers,
+                      fields,
+                    )
+                    setPreviewErrors(pageCheck.errors)
+                    if (!pageCheck.valid) {
+                      scrollToFirstErrorField(
+                        previewCurrentPage.fields,
+                        pageCheck.errors,
+                      )
+                    } else {
+                      setPreviewHistory((prev) => [
+                        ...prev,
+                        previewNextRes.pageIndex,
+                      ])
+                    }
+                  }}
                   className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
                 >
                   {t('pageNext')}
@@ -976,6 +999,7 @@ export function FormDesigner({
                 </button>
               ) : (
                 <button
+                  key="preview-step-submit"
                   type="submit"
                   className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
                 >
@@ -1518,7 +1542,7 @@ export function FormDesigner({
                         <div key={optIdx} className="flex items-center gap-1.5 sm:gap-2">
                           <input
                             type="text"
-                            className="fm-input flex-1 h-8 text-xs min-w-0"
+                            className="fm-input min-w-0 flex-1 h-8 text-xs"
                             value={opt}
                             onChange={(e) => {
                               const nextLabel = e.target.value
@@ -1540,7 +1564,7 @@ export function FormDesigner({
                           <input
                             type="number"
                             min={1}
-                            className="fm-input w-20 sm:w-24 h-8 text-xs shrink-0"
+                            className="fm-input w-24 shrink-0 h-8 text-xs"
                             placeholder={t('optionQuotaPlaceholder')}
                             title={t('optionQuotaPlaceholder')}
                             value={quotaVal ?? ''}
