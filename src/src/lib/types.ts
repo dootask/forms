@@ -19,6 +19,7 @@ export type FieldType =
   | 'file'
   | 'signature'
   | 'section'
+  | 'page_break'
   | 'consent'
 
 export interface UploadedFileRef {
@@ -34,6 +35,14 @@ export interface FieldCondition {
   fieldId: string
   operator: 'equals' | 'not_equals' | 'includes'
   value: string
+}
+
+export interface PageJumpRule {
+  fieldId: string
+  operator: 'equals' | 'not_equals' | 'includes'
+  value: string
+  /** 目标页：对应后续 page_break 的 id，或 '__submit__' 表示直接提交 */
+  targetPageId: string
 }
 
 export interface FormField {
@@ -52,6 +61,7 @@ export interface FormField {
   allowedExtensions?: Array<string>
   consentText?: string
   condition?: FieldCondition | null
+  pageJump?: PageJumpRule | null
 }
 
 export interface FormSettings {

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlignLeft,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   ArrowUp,
   BellRing,
   Calendar,
@@ -25,6 +27,7 @@ import {
   Phone,
   Plus,
   Send,
+  SeparatorHorizontal,
   Smartphone,
   Star,
   Trash2,
@@ -36,6 +39,14 @@ import { FormRenderer, scrollToFirstErrorField } from '#/components/FormRenderer
 import { formsApi } from '#/lib/api'
 import { pickDooTaskUsers, showToast } from '#/lib/dootask'
 import { useLocale } from '#/lib/i18n'
+import {
+  SUBMIT_PAGE_TARGET,
+  countPriorVisibleQuestions,
+  findNextNonEmptyPageIndex,
+  popPageHistory,
+  resolveNextPage,
+  splitFormIntoPages,
+} from '#/lib/pagination'
 import type {
   AccessMode,
   DooTaskDialogLite,
@@ -87,6 +98,7 @@ const FIELD_PALETTE: Array<{
   { type: 'signature', labelKey: 'fieldSignature', icon: PenTool },
   { type: 'consent', labelKey: 'fieldConsent', icon: FileCheck2 },
   { type: 'section', labelKey: 'fieldSection', icon: Heading2 },
+  { type: 'page_break', labelKey: 'fieldPageBreak', icon: SeparatorHorizontal },
 ]
 
 function makeFieldId(): string {
@@ -112,7 +124,24 @@ export function FormDesigner({
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop')
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, unknown>>({})
   const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({})
+  const [previewHistory, setPreviewHistory] = useState<Array<number>>([0])
   const [expandedConditionId, setExpandedConditionId] = useState<string | null>(null)
+  const [expandedJumpId, setExpandedJumpId] = useState<string | null>(null)
+
+  const previewPages = useMemo(() => splitFormIntoPages(fields), [fields])
+  const isPreviewMultiPage = previewPages.length > 1
+  const previewPageIndex = isPreviewMultiPage
+    ? Math.min(previewPages.length - 1, previewHistory[previewHistory.length - 1] ?? 0)
+    : 0
+  const previewCurrentPage = previewPages[previewPageIndex]
+  const previewNextRes = useMemo(() => {
+    if (!isPreviewMultiPage) return { action: 'submit' as const }
+    return resolveNextPage(previewPages, previewPageIndex, previewAnswers, fields)
+  }, [isPreviewMultiPage, previewPages, previewPageIndex, previewAnswers, fields])
+  const previewPriorCount = useMemo(() => {
+    if (!isPreviewMultiPage) return 0
+    return countPriorVisibleQuestions(previewPages, previewPageIndex, previewAnswers, fields)
+  }, [isPreviewMultiPage, previewPages, previewPageIndex, previewAnswers, fields])
   const [resolvedUsers, setResolvedUsers] = useState<Record<number, UserLite>>({})
   const [sendingTest, setSendingTest] = useState(false)
   const [dialogs, setDialogs] = useState<Array<DooTaskDialogLite>>([])
@@ -183,7 +212,13 @@ export function FormDesigner({
 
   const addField = (type: FieldType) => {
     const labelItem = FIELD_PALETTE.find((p) => p.type === type)
-    const defaultTitle = labelItem ? t(labelItem.labelKey) : type
+    const existingBreaks = fields.filter((f) => f.type === 'page_break').length
+    const defaultTitle =
+      type === 'page_break'
+        ? t('pageBadge', { n: existingBreaks + (fields.length === 0 ? 1 : 2) })
+        : labelItem
+          ? t(labelItem.labelKey)
+          : type
     const field: FormField = {
       id: makeFieldId(),
       type,
@@ -202,6 +237,7 @@ export function FormDesigner({
       consentText:
         type === 'consent' ? '我已阅读并同意相关条款与说明' : undefined,
       condition: null,
+      pageJump: null,
     }
     onFieldsChange([...fields, field])
   }
@@ -228,6 +264,7 @@ export function FormDesigner({
       title: `${src.title} (副本)`,
       options: src.options ? [...src.options] : undefined,
       condition: src.condition ? { ...src.condition } : null,
+      pageJump: src.pageJump ? { ...src.pageJump } : null,
     }
     const next = [...fields]
     next.splice(idx + 1, 0, copy)
@@ -238,9 +275,20 @@ export function FormDesigner({
     const removed = fields[idx]
     const next = fields
       .filter((_, i) => i !== idx)
-      .map((f) =>
-        f.condition?.fieldId === removed.id ? { ...f, condition: null } : f,
-      )
+      .map((f) => {
+        let updated = f
+        if (updated.condition?.fieldId === removed.id) {
+          updated = { ...updated, condition: null }
+        }
+        if (
+          updated.pageJump &&
+          (updated.pageJump.fieldId === removed.id ||
+            updated.pageJump.targetPageId === removed.id)
+        ) {
+          updated = { ...updated, pageJump: null }
+        }
+        return updated
+      })
     onFieldsChange(next)
   }
 
@@ -802,10 +850,29 @@ export function FormDesigner({
         <form
           onSubmit={(e) => {
             e.preventDefault()
+            if (isPreviewMultiPage && previewCurrentPage && previewNextRes.action === 'goto') {
+              const pageCheck = validateSubmissionAnswers(
+                previewCurrentPage.fields,
+                previewAnswers,
+                fields,
+              )
+              setPreviewErrors(pageCheck.errors)
+              if (!pageCheck.valid) {
+                scrollToFirstErrorField(previewCurrentPage.fields, pageCheck.errors)
+              } else {
+                setPreviewHistory((prev) => [...prev, previewNextRes.pageIndex])
+              }
+              return
+            }
             const check = validateSubmissionAnswers(fields, previewAnswers)
             setPreviewErrors(check.errors)
             if (!check.valid) {
-              scrollToFirstErrorField(fields, check.errors)
+              scrollToFirstErrorField(
+                isPreviewMultiPage && previewCurrentPage
+                  ? previewCurrentPage.fields
+                  : fields,
+                check.errors,
+              )
             } else {
               void showToast('success', '预览校验通过（预览模式不写入数据）')
             }
@@ -816,10 +883,52 @@ export function FormDesigner({
               : 'max-w-2xl'
           }`}
         >
+          {isPreviewMultiPage && previewCurrentPage ? (
+            <div className="rounded-2xl bg-block px-4 py-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-foreground truncate">
+                  {t('pageProgress', {
+                    current: previewPageIndex + 1,
+                    total: previewPages.length,
+                  })}
+                  {previewCurrentPage.title ? ` · ${previewCurrentPage.title}` : ''}
+                </span>
+                <span className="text-text-3 tabular-nums shrink-0">
+                  {Math.round(((previewPageIndex + 1) / previewPages.length) * 100)}%
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-fill">
+                <div
+                  className="h-full rounded-full bg-brand transition-all duration-300"
+                  style={{
+                    width: `${Math.round(((previewPageIndex + 1) / previewPages.length) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          ) : null}
+
           <FormRenderer
             title={title}
             description={description}
-            fields={fields}
+            fields={
+              isPreviewMultiPage && previewCurrentPage
+                ? previewCurrentPage.fields
+                : fields
+            }
+            allFields={fields}
+            showHeader={!isPreviewMultiPage || previewPageIndex === 0}
+            pageTitle={
+              isPreviewMultiPage && previewCurrentPage
+                ? previewCurrentPage.title
+                : undefined
+            }
+            pageDescription={
+              isPreviewMultiPage && previewCurrentPage
+                ? previewCurrentPage.description
+                : undefined
+            }
+            questionStartIndex={isPreviewMultiPage ? previewPriorCount : 0}
             answers={previewAnswers}
             errors={previewErrors}
             onUploadFile={(field, file) =>
@@ -840,13 +949,50 @@ export function FormDesigner({
               }
             }}
           />
-          <button
-            type="submit"
-            className="w-full inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
-          >
-            <Send className="h-4 w-4" />
-            {t('publicSubmit')}
-          </button>
+
+          {isPreviewMultiPage ? (
+            <div className="flex items-center gap-2.5">
+              {previewHistory.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { stack } = popPageHistory(previewHistory)
+                    setPreviewHistory(stack)
+                    setPreviewErrors({})
+                  }}
+                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-fill-button px-4 text-sm font-medium text-foreground fm-hover-fill shrink-0"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  {t('pagePrev')}
+                </button>
+              ) : null}
+              {previewNextRes.action === 'goto' ? (
+                <button
+                  type="submit"
+                  className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+                >
+                  {t('pageNext')}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+                >
+                  <Send className="h-4 w-4" />
+                  {t('publicSubmit')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              type="submit"
+              className="w-full inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+            >
+              <Send className="h-4 w-4" />
+              {t('publicSubmit')}
+            </button>
+          )}
         </form>
       </div>
     )
@@ -864,6 +1010,10 @@ export function FormDesigner({
             type="button"
             onClick={() => {
               setPreviewAnswers({})
+              setPreviewErrors({})
+              const p = splitFormIntoPages(fields)
+              const first = p.length > 1 ? findNextNonEmptyPageIndex(p, 0, {}, fields) : 0
+              setPreviewHistory([first >= 0 ? first : 0])
               setPreviewing(true)
             }}
             className="inline-flex items-center gap-1 rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-text"
@@ -929,6 +1079,244 @@ export function FormDesigner({
             const triggerField = precedingFields.find(
               (f) => f.id === field.condition?.fieldId,
             )
+
+            // 分页符渲染为醒目的分页分隔卡（支持配置本页标题、说明与可选跳页规则）
+            if (field.type === 'page_break') {
+              const pageIdx = previewPages.findIndex((p) => p.id === field.id)
+              const pageNum = pageIdx >= 0 ? pageIdx + 1 : 1
+              const laterPages = previewPages.filter(
+                (p) => p.index > Math.max(0, pageIdx),
+              )
+              const jumpOpen =
+                expandedJumpId === field.id || Boolean(field.pageJump?.fieldId)
+              const jumpTriggerField = precedingFields.find(
+                (f) => f.id === field.pageJump?.fieldId,
+              )
+
+              return (
+                <div
+                  key={field.id}
+                  className="rounded-2xl border border-dashed border-brand/60 bg-primary-soft/35 p-4 md:p-5 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex h-6 items-center gap-1 rounded-md bg-brand px-2 text-xs font-semibold text-white">
+                        <SeparatorHorizontal className="h-3.5 w-3.5" />
+                        {t('pageBadge', { n: pageNum })}
+                      </span>
+                      <span className="rounded-md bg-block px-2 py-0.5 text-xs text-text-2">
+                        {t('fieldPageBreak')}
+                      </span>
+                      {field.pageJump?.fieldId ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-info-soft px-2 py-0.5 text-[11px] text-info-text">
+                          <GitBranch className="h-3 w-3" />
+                          {t('pageJumpTitle')}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveField(idx, -1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-block text-text-2 fm-hover-fill disabled:opacity-35"
+                        title="Move up"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === fields.length - 1}
+                        onClick={() => moveField(idx, 1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-block text-text-2 fm-hover-fill disabled:opacity-35"
+                        title="Move down"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => duplicateField(idx)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-block text-text-2 fm-hover-fill"
+                        title={t('actionDuplicate')}
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeField(idx)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-danger-soft text-danger-text"
+                        title={t('actionDelete')}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      className="fm-input bg-block font-medium"
+                      placeholder={t('pageBreakTitlePlaceholder')}
+                      value={field.title}
+                      onChange={(e) => updateField(idx, { title: e.target.value })}
+                    />
+                    <input
+                      type="text"
+                      className="fm-input bg-block"
+                      placeholder={t('pageBreakDescPlaceholder')}
+                      value={field.description ?? ''}
+                      onChange={(e) =>
+                        updateField(idx, { description: e.target.value })
+                      }
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-2">
+                    <span>{t('pageBreakHint')}</span>
+                    {idx > 0 && precedingFields.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedJumpId(
+                            jumpOpen && !field.pageJump?.fieldId ? null : field.id,
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-block px-2.5 py-1 text-xs text-foreground fm-hover-fill"
+                      >
+                        <GitBranch className="h-3.5 w-3.5 text-primary-text" />
+                        {t('pageJumpTitle')}
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {idx > 0 && jumpOpen && precedingFields.length > 0 ? (
+                    <div className="rounded-xl bg-block p-3 space-y-2">
+                      <div className="text-xs font-medium text-text-2">
+                        {t('pageJumpTitle')}
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+                        <select
+                          className="fm-input h-8 text-xs"
+                          value={field.pageJump?.fieldId ?? ''}
+                          onChange={(e) => {
+                            const fid = e.target.value
+                            if (!fid) {
+                              updateField(idx, { pageJump: null })
+                              setExpandedJumpId(null)
+                            } else {
+                              const target = precedingFields.find((f) => f.id === fid)
+                              updateField(idx, {
+                                pageJump: {
+                                  fieldId: fid,
+                                  operator: 'equals',
+                                  value: target?.options?.[0] ?? '',
+                                  targetPageId:
+                                    laterPages[0]?.id ?? SUBMIT_PAGE_TARGET,
+                                },
+                              })
+                            }
+                          }}
+                        >
+                          <option value="">{t('pageJumpNone')}</option>
+                          {precedingFields.map((pf) => (
+                            <option key={pf.id} value={pf.id}>
+                              {t('conditionWhen')}「{pf.title}」
+                            </option>
+                          ))}
+                        </select>
+
+                        {field.pageJump?.fieldId ? (
+                          <>
+                            <select
+                              className="fm-input h-8 text-xs"
+                              value={field.pageJump.operator}
+                              onChange={(e) =>
+                                updateField(idx, {
+                                  pageJump: {
+                                    ...field.pageJump!,
+                                    operator: e.target.value as
+                                      | 'equals'
+                                      | 'not_equals'
+                                      | 'includes',
+                                  },
+                                })
+                              }
+                            >
+                              <option value="equals">{t('conditionEquals')}</option>
+                              <option value="not_equals">
+                                {t('conditionNotEquals')}
+                              </option>
+                              <option value="includes">{t('conditionIncludes')}</option>
+                            </select>
+
+                            {jumpTriggerField?.options &&
+                            jumpTriggerField.options.length > 0 ? (
+                              <select
+                                className="fm-input h-8 text-xs"
+                                value={field.pageJump.value}
+                                onChange={(e) =>
+                                  updateField(idx, {
+                                    pageJump: {
+                                      ...field.pageJump!,
+                                      value: e.target.value,
+                                    },
+                                  })
+                                }
+                              >
+                                {jumpTriggerField.options.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                className="fm-input h-8 text-xs"
+                                placeholder={t('conditionValuePlaceholder')}
+                                value={field.pageJump.value}
+                                onChange={(e) =>
+                                  updateField(idx, {
+                                    pageJump: {
+                                      ...field.pageJump!,
+                                      value: e.target.value,
+                                    },
+                                  })
+                                }
+                              />
+                            )}
+
+                            <select
+                              className="fm-input h-8 text-xs"
+                              value={field.pageJump.targetPageId}
+                              onChange={(e) =>
+                                updateField(idx, {
+                                  pageJump: {
+                                    ...field.pageJump!,
+                                    targetPageId: e.target.value,
+                                  },
+                                })
+                              }
+                            >
+                              {laterPages.map((lp) => (
+                                <option key={lp.id} value={lp.id}>
+                                  {t('pageJumpTarget')} {t('pageBadge', { n: lp.index + 1 })}
+                                  {lp.title ? ` · ${lp.title}` : ''}
+                                </option>
+                              ))}
+                              <option value={SUBMIT_PAGE_TARGET}>
+                                {t('pageJumpTarget')} {t('pageJumpSubmit')}
+                              </option>
+                            </select>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              )
+            }
 
             return (
               <div

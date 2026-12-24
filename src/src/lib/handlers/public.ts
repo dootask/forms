@@ -191,7 +191,7 @@ export async function handleSubmitPublicForm(
       fields: form.fields,
     })
     const qaHtml = form.fields
-      .filter((f) => f.type !== 'section')
+      .filter((f) => f.type !== 'section' && f.type !== 'page_break')
       .map((f) => {
         const v = validation.sanitizedAnswers[f.id]
         const txt = v === undefined ? '（未填写）' : formatFieldVal(f, v)
@@ -226,7 +226,7 @@ export async function handleSubmitPublicForm(
   }
 
   const summaryLines = form.fields
-    .filter((f) => f.type !== 'section')
+    .filter((f) => f.type !== 'section' && f.type !== 'page_break')
     .slice(0, 4)
     .map((f) => {
       const v = validation.sanitizedAnswers[f.id]

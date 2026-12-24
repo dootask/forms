@@ -631,7 +631,7 @@ export function getFormStats(formId: string, trendDays = 7): FormStatsDTO | null
   }
 
   const fieldStats: Array<FieldStatDTO> = form.fields
-    .filter((field) => field.type !== 'section')
+    .filter((field) => field.type !== 'section' && field.type !== 'page_break')
     .map((field) => {
       const vals = parsedAnswers
         .map((a) => a[field.id])
@@ -811,7 +811,9 @@ export function exportResponsesCsv(formId: string): { filename: string; csv: str
     )
     .all(formId) as Array<ResponseRow>
 
-  const answerFields = form.fields.filter((f) => f.type !== 'section')
+  const answerFields = form.fields.filter(
+    (f) => f.type !== 'section' && f.type !== 'page_break',
+  )
 
   const headers = [
     '回复ID',
@@ -840,5 +842,102 @@ export function exportResponsesCsv(formId: string): { filename: string; csv: str
   return {
     filename: `${safeTitle}_responses.csv`,
     csv: `\uFEFF${lines.join('\r\n')}`,
+  }
+}
+
+function formatExportDateTime(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+function displayWidth(val: unknown): number {
+  const str = val === null || val === undefined ? '' : String(val)
+  let width = 0
+  for (const ch of str) {
+    width += ch.charCodeAt(0) > 0x7f ? 2 : 1
+  }
+  return width
+}
+
+function formatXlsxCell(field: FormField, value: unknown): string | number {
+  if (value === null || value === undefined || value === '') return ''
+  if (field.type === 'number' || field.type === 'rating') {
+    const num = Number(value)
+    if (Number.isFinite(num)) return num
+  }
+  return formatCsvAnswer(field, value)
+}
+
+/**
+ * 后端动态加载 SheetJS 生成真 Excel（.xlsx）Buffer：
+ * - 自动过滤 section / page_break 布局项
+ * - 自动按内容长度计算每列合适列宽（!cols），中文原生 UTF-8 无乱码
+ */
+export async function exportResponsesXlsx(
+  formId: string,
+): Promise<{ filename: string; buffer: Buffer } | null> {
+  const form = getFormById(formId)
+  if (!form) return null
+
+  const db = getDb()
+  const rows = db
+    .prepare(
+      'SELECT * FROM form_responses WHERE form_id = ? ORDER BY submitted_at DESC',
+    )
+    .all(formId) as Array<ResponseRow>
+
+  const answerFields = form.fields.filter(
+    (f) => f.type !== 'section' && f.type !== 'page_break',
+  )
+
+  const headers: Array<string> = [
+    '回执编号',
+    '提交时间',
+    '提交人',
+    '关联任务ID',
+    ...answerFields.map((f) => f.title),
+  ]
+
+  const aoa: Array<Array<string | number>> = [headers]
+  for (const r of rows) {
+    const answers = safeParseJson<Record<string, unknown>>(r.answers_json, {})
+    aoa.push([
+      r.receipt_code ?? '',
+      formatExportDateTime(r.submitted_at),
+      r.is_anonymous ? '匿名成员' : r.submitter_name,
+      r.linked_task_id ?? '',
+      ...answerFields.map((f) => formatXlsxCell(f, answers[f.id])),
+    ])
+  }
+
+  // 动态加载 xlsx（支持 CJS default 互操作）
+  const mod = (await import('xlsx')) as unknown as Record<string, unknown>
+  const XLSX = (mod.default ?? mod) as typeof import('xlsx')
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa)
+
+  // 自动按内容显示宽度计算每列列宽
+  const colWidths = headers.map((h, colIdx) => {
+    let maxW = displayWidth(h)
+    for (let rIdx = 1; rIdx < aoa.length; rIdx++) {
+      const cellW = displayWidth(aoa[rIdx][colIdx])
+      if (cellW > maxW) maxW = cellW
+    }
+    return { wch: Math.min(50, Math.max(10, maxW + 3)) }
+  })
+  ws['!cols'] = colWidths
+
+  const wb = XLSX.utils.book_new()
+  const sheetName =
+    form.title.replace(/[\\/?*[\]:]/g, '').trim().slice(0, 31) || '回复记录'
+  XLSX.utils.book_append_sheet(wb, ws, sheetName)
+
+  const out = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer
+  const safeTitle = form.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 40) || 'forms'
+  return {
+    filename: `${safeTitle}_responses.xlsx`,
+    buffer: Buffer.from(out),
   }
 }

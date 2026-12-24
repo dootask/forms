@@ -1,3 +1,4 @@
+import { getActiveFormFields } from '#/lib/pagination'
 import type {
   FieldCondition,
   FormField,
@@ -155,7 +156,7 @@ export function isFieldVisible(
   // 防止循环或依赖已隐藏的父题
   if (allFields) {
     const parent = allFields.find((f) => f.id === cond.fieldId)
-    if (!parent || parent.type === 'section') return true
+    if (!parent || parent.type === 'section' || parent.type === 'page_break') return true
     if (parent.id !== field.id && parent.condition) {
       if (!isFieldVisible(parent, answers)) return false
     }
@@ -236,17 +237,22 @@ function sanitizeUploadedFiles(
 export function validateSubmissionAnswers(
   fields: Array<FormField>,
   rawAnswers: Record<string, unknown>,
+  allFields?: Array<FormField>,
 ): ValidationResult {
   const errors: Record<string, string> = {}
   const sanitizedAnswers: Record<string, unknown> = {}
+  const lookupFields = allFields ?? fields
+  const fieldsToValidate = allFields
+    ? fields
+    : getActiveFormFields(fields, rawAnswers)
 
-  for (const field of fields) {
-    // 分节标题/说明文案纯展示，不收集答案、不参与校验
-    if (field.type === 'section') {
+  for (const field of fieldsToValidate) {
+    // 分节标题/说明文案与分页符纯展示，不收集答案、不参与校验
+    if (field.type === 'section' || field.type === 'page_break') {
       continue
     }
 
-    if (!isFieldVisible(field, rawAnswers, fields)) {
+    if (!isFieldVisible(field, rawAnswers, lookupFields)) {
       continue
     }
 

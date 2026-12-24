@@ -1,10 +1,27 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
-import { AlertCircle, Check, CheckCircle2, Copy, Lock, Send, Shield } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Lock,
+  Send,
+  Shield,
+} from 'lucide-react'
 import { FormRenderer, scrollToFirstErrorField } from '#/components/FormRenderer'
 import { ApiError, formsApi } from '#/lib/api'
 import { copyToClipboard, showToast } from '#/lib/dootask'
 import { useLocale } from '#/lib/i18n'
+import {
+  countPriorVisibleQuestions,
+  findNextNonEmptyPageIndex,
+  popPageHistory,
+  resolveNextPage,
+  splitFormIntoPages,
+} from '#/lib/pagination'
 import type { PublicFormDTO } from '#/lib/types'
 import { validateSubmissionAnswers } from '#/lib/validation'
 
@@ -46,6 +63,36 @@ function PublicFormFillPage() {
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null)
   const [submittedReceipt, setSubmittedReceipt] = useState<string | null>(null)
   const [receiptCopied, setReceiptCopied] = useState(false)
+  const [pageHistory, setPageHistory] = useState<Array<number>>([0])
+
+  const pages = useMemo(
+    () => (form ? splitFormIntoPages(form.fields) : []),
+    [form],
+  )
+  const isMultiPage = pages.length > 1
+  const currentPageIndex = isMultiPage
+    ? Math.min(pages.length - 1, pageHistory[pageHistory.length - 1] ?? 0)
+    : 0
+  const currentPage = pages[currentPageIndex]
+  const nextResolution = useMemo(() => {
+    if (!form || !isMultiPage) return { action: 'submit' as const }
+    return resolveNextPage(pages, currentPageIndex, answers, form.fields)
+  }, [form, isMultiPage, pages, currentPageIndex, answers])
+  const priorQuestionCount = useMemo(() => {
+    if (!form || !isMultiPage) return 0
+    return countPriorVisibleQuestions(pages, currentPageIndex, answers, form.fields)
+  }, [form, isMultiPage, pages, currentPageIndex, answers])
+
+  useEffect(() => {
+    if (!form) return
+    const p = splitFormIntoPages(form.fields)
+    if (p.length > 1) {
+      const first = findNextNonEmptyPageIndex(p, 0, {}, form.fields)
+      setPageHistory([first >= 0 ? first : 0])
+    } else {
+      setPageHistory([0])
+    }
+  }, [form?.id, form?.fields.length])
 
   useEffect(() => {
     let cancelled = false
@@ -84,18 +131,75 @@ function PublicFormFillPage() {
     }
   }
 
+  const handleNextStep = () => {
+    if (!form || !currentPage) return
+    setSubmitError(null)
+    const pageCheck = validateSubmissionAnswers(
+      currentPage.fields,
+      answers,
+      form.fields,
+    )
+    if (!pageCheck.valid) {
+      setFieldErrors(pageCheck.errors)
+      scrollToFirstErrorField(currentPage.fields, pageCheck.errors)
+      return
+    }
+    setFieldErrors({})
+    if (nextResolution.action === 'goto') {
+      setPageHistory((prev) => [...prev, nextResolution.pageIndex])
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }
+    }
+  }
+
+  const handlePrevStep = () => {
+    setSubmitError(null)
+    setFieldErrors({})
+    const { stack } = popPageHistory(pageHistory)
+    setPageHistory(stack)
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!form) return
+    // 多页模式下若仍在中间页按回车，转为执行「下一步」
+    if (isMultiPage && nextResolution.action === 'goto') {
+      handleNextStep()
+      return
+    }
     setSubmitError(null)
     setFieldErrors({})
 
     // 前置客户端校验，快速标红并平滑滚动定位到第一条未通过的题目
-    const localCheck = validateSubmissionAnswers(form.fields, answers)
+    const localCheck = isMultiPage && currentPage
+      ? validateSubmissionAnswers(currentPage.fields, answers, form.fields)
+      : validateSubmissionAnswers(form.fields, answers)
     if (!localCheck.valid) {
       setFieldErrors(localCheck.errors)
-      scrollToFirstErrorField(form.fields, localCheck.errors)
+      scrollToFirstErrorField(
+        isMultiPage && currentPage ? currentPage.fields : form.fields,
+        localCheck.errors,
+      )
       return
+    }
+
+    if (isMultiPage) {
+      const fullCheck = validateSubmissionAnswers(form.fields, answers)
+      if (!fullCheck.valid) {
+        setFieldErrors(fullCheck.errors)
+        const errPageIdx = pages.findIndex((p) =>
+          p.fields.some((f) => Boolean(fullCheck.errors[f.id])),
+        )
+        if (errPageIdx >= 0 && errPageIdx !== currentPageIndex) {
+          setPageHistory((prev) => [...prev, errPageIdx])
+        }
+        scrollToFirstErrorField(form.fields, fullCheck.errors)
+        return
+      }
     }
 
     setSubmitting(true)
@@ -203,6 +307,7 @@ function PublicFormFillPage() {
                     setAnswers({})
                     setSubmittedMsg(null)
                     setSubmittedReceipt(null)
+                    setPageHistory([0])
                   }}
                   className="rounded-xl bg-fill-button px-4 py-2 text-xs font-medium text-foreground fm-hover-fill"
                 >
@@ -269,10 +374,42 @@ function PublicFormFillPage() {
               </div>
             ) : null}
 
+            {isMultiPage && currentPage ? (
+              <div className="rounded-2xl bg-block px-4 py-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-foreground truncate">
+                    {t('pageProgress', {
+                      current: currentPageIndex + 1,
+                      total: pages.length,
+                    })}
+                    {currentPage.title ? ` · ${currentPage.title}` : ''}
+                  </span>
+                  <span className="text-text-3 tabular-nums shrink-0">
+                    {Math.round(((currentPageIndex + 1) / pages.length) * 100)}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-fill">
+                  <div
+                    className="h-full rounded-full bg-brand transition-all duration-300"
+                    style={{
+                      width: `${Math.round(((currentPageIndex + 1) / pages.length) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ) : null}
+
             <FormRenderer
               title={form.title}
               description={form.description}
-              fields={form.fields}
+              fields={isMultiPage && currentPage ? currentPage.fields : form.fields}
+              allFields={form.fields}
+              showHeader={!isMultiPage || currentPageIndex === 0}
+              pageTitle={isMultiPage && currentPage ? currentPage.title : undefined}
+              pageDescription={
+                isMultiPage && currentPage ? currentPage.description : undefined
+              }
+              questionStartIndex={isMultiPage ? priorQuestionCount : 0}
               answers={answers}
               optionUsage={form.optionUsage}
               errors={fieldErrors}
@@ -294,7 +431,8 @@ function PublicFormFillPage() {
               }}
             />
 
-            {form.accessMode !== 'internal' ? (
+            {form.accessMode !== 'internal' &&
+            (!isMultiPage || nextResolution.action === 'submit') ? (
               <div className="rounded-2xl bg-block p-5 space-y-1.5">
                 <label className="text-xs font-medium text-text-2">
                   {t('publicGuestName')}
@@ -315,14 +453,49 @@ function PublicFormFillPage() {
               </div>
             ) : null}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" />
-              {submitting ? t('publicSubmitting') : t('publicSubmit')}
-            </button>
+            {isMultiPage ? (
+              <div className="flex items-center gap-2.5">
+                {pageHistory.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={handlePrevStep}
+                    className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-fill-button px-5 text-sm font-medium text-foreground fm-hover-fill shrink-0"
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    {t('pagePrev')}
+                  </button>
+                ) : null}
+
+                {nextResolution.action === 'goto' ? (
+                  <button
+                    type="button"
+                    onClick={handleNextStep}
+                    className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+                  >
+                    {t('pageNext')}
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"
+                  >
+                    <Send className="h-4 w-4" />
+                    {submitting ? t('publicSubmitting') : t('publicSubmit')}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" />
+                {submitting ? t('publicSubmitting') : t('publicSubmit')}
+              </button>
+            )}
           </form>
         )}
       </div>

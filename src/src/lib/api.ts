@@ -327,4 +327,13 @@ export const formsApi = {
         body: JSON.stringify({ fileId }),
       },
     ),
+
+  signExportDownload: (exportFormId: string, format: 'xlsx' | 'csv') =>
+    apiFetch<{ downloadUrl: string; filename: string; expiresIn: number }>(
+      '/downloads/sign',
+      {
+        method: 'POST',
+        body: JSON.stringify({ exportFormId, format }),
+      },
+    ),
 }

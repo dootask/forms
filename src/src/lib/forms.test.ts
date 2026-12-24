@@ -6,17 +6,28 @@ import {
 } from '#/lib/dootask-server'
 import {
   handleCreateForm,
+  handleExportCsv,
   handleGetFormStats,
   handleListForms,
   handleToggleSubscription,
   handleUpdateFormStatus,
 } from '#/lib/handlers/forms'
+import {
+  handleShortDownload,
+  handleSignDownload,
+} from '#/lib/handlers/uploads'
 import { normalizeLocale } from '#/lib/i18n'
+import {
+  SUBMIT_PAGE_TARGET,
+  popPageHistory,
+  resolveNextPage,
+  splitFormIntoPages,
+} from '#/lib/pagination'
 import {
   handleGetPublicForm,
   handleSubmitPublicForm,
 } from '#/lib/handlers/public'
-import { exportResponsesCsv } from '#/lib/repo/forms'
+import { exportResponsesCsv, exportResponsesXlsx } from '#/lib/repo/forms'
 import type { FormField } from '#/lib/types'
 import {
   generateReceiptCode,
@@ -641,5 +652,207 @@ describe('Forms core logic', () => {
     const csv = exportResponsesCsv(form.id)
     expect(csv?.csv).toContain('回执编号')
     expect(csv?.csv).toContain(sub1Data.receiptCode)
+  })
+
+  it('supports multi-page splitting, empty-page skipping, conditional page jumps, and back history stack', () => {
+    // 1. Single-page form (no page_break) stays 1 page with zero intrusion
+    const singleFields: Array<FormField> = [
+      { id: 'q1', type: 'text', title: '姓名', required: true },
+      { id: 'q2', type: 'text', title: '部门', required: false },
+    ]
+    const singlePages = splitFormIntoPages(singleFields)
+    expect(singlePages).toHaveLength(1)
+    expect(singlePages[0].fields.map((f) => f.id)).toEqual(['q1', 'q2'])
+
+    // 2. Multi-page form with page_break, conditional hidden page, and pageJump
+    const multiFields: Array<FormField> = [
+      {
+        id: 'q_role',
+        type: 'radio',
+        title: '您的身份',
+        required: true,
+        options: ['内部员工', '外部客户', '跳过全部'],
+      },
+      {
+        id: 'pb_2',
+        type: 'page_break',
+        title: '第二页 · 内部补充',
+        description: '仅内部员工填写',
+        required: false,
+        pageJump: {
+          fieldId: 'q_role',
+          operator: 'equals',
+          value: '跳过全部',
+          targetPageId: SUBMIT_PAGE_TARGET,
+        },
+      },
+      {
+        id: 'q_emp_id',
+        type: 'text',
+        title: '工号',
+        required: true,
+        condition: { fieldId: 'q_role', operator: 'equals', value: '内部员工' },
+      },
+      {
+        id: 'pb_3',
+        type: 'page_break',
+        title: '第三页 · 联系方式',
+        description: '',
+        required: false,
+      },
+      {
+        id: 'q_contact',
+        type: 'text',
+        title: '联系备注',
+        required: true,
+      },
+    ]
+
+    const pages = splitFormIntoPages(multiFields)
+    expect(pages).toHaveLength(3)
+    expect(pages[0].fields.map((f) => f.id)).toEqual(['q_role'])
+    expect(pages[1].id).toBe('pb_2')
+    expect(pages[1].title).toBe('第二页 · 内部补充')
+    expect(pages[2].id).toBe('pb_3')
+
+    // Case A: 内部员工 -> Page 2 is NOT empty, goes to index 1 -> then index 2 -> then submit
+    const navEmp1 = resolveNextPage(pages, 0, { q_role: '内部员工' }, multiFields)
+    expect(navEmp1).toEqual({ action: 'goto', pageIndex: 1 })
+    const navEmp2 = resolveNextPage(pages, 1, { q_role: '内部员工', q_emp_id: 'E001' }, multiFields)
+    expect(navEmp2).toEqual({ action: 'goto', pageIndex: 2 })
+    const navEmp3 = resolveNextPage(pages, 2, { q_role: '内部员工', q_emp_id: 'E001', q_contact: 'OK' }, multiFields)
+    expect(navEmp3).toEqual({ action: 'submit' })
+
+    // Case B: 外部客户 -> Page 2's only question (q_emp_id) is hidden -> auto-skip Page 2 straight to Page 3 (index 2)!
+    const navExt = resolveNextPage(pages, 0, { q_role: '外部客户' }, multiFields)
+    expect(navExt).toEqual({ action: 'goto', pageIndex: 2 })
+
+    // Back history stack restores exact previous page (index 0, not skipped index 1)
+    const back = popPageHistory([0, 2])
+    expect(back).toEqual({ stack: [0], currentIndex: 0 })
+
+    // Case C: 跳过全部 -> hits pageJump targetPageId === '__submit__' -> direct submit!
+    const navSkip = resolveNextPage(pages, 0, { q_role: '跳过全部' }, multiFields)
+    expect(navSkip).toEqual({ action: 'submit' })
+
+    // Full-form validation respects jump rule: q_contact on skipped Page 3 must NOT fail validation!
+    const validSkipped = validateSubmissionAnswers(multiFields, { q_role: '跳过全部' })
+    expect(validSkipped.valid).toBe(true)
+    expect(validSkipped.sanitizedAnswers).toEqual({ q_role: '跳过全部' })
+
+    // Whereas for 外部客户, Page 3 IS reached so q_contact IS required!
+    const invalidExt = validateSubmissionAnswers(multiFields, { q_role: '外部客户' })
+    expect(invalidExt.valid).toBe(false)
+    expect(invalidExt.errors.q_contact).toBeDefined()
+    expect(invalidExt.errors.q_emp_id).toBeUndefined()
+  })
+
+  it('generates valid Excel (.xlsx) buffer with PK zip header, auto widths, and 60s signed download', async () => {
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer valid-token',
+    }
+
+    const createRes = await handleCreateForm(
+      new Request('http://localhost/apps/forms/api/forms', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          title: 'Excel导出测试表',
+          status: 'published',
+          fields: [
+            { id: 'sec_1', type: 'section', title: '分节不导出', required: false },
+            { id: 'f_name', type: 'text', title: '姓名', required: true },
+            { id: 'pb_1', type: 'page_break', title: '分页不导出', required: false },
+            { id: 'f_score', type: 'rating', title: '评分', required: true, ratingMax: 5 },
+            {
+              id: 'f_source',
+              type: 'radio',
+              title: '来源',
+              required: true,
+              options: ['官网'],
+              allowOther: true,
+            },
+          ],
+          settings: { accessMode: 'public', notifyUserIds: [] },
+        }),
+      }),
+    )
+    expect(createRes.status).toBe(201)
+    const { form } = (await createRes.json()) as {
+      form: { id: string; shareToken: string }
+    }
+
+    const sub = await handleSubmitPublicForm(
+      new Request(`http://localhost/apps/forms/api/public/${form.shareToken}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          submitterName: '李四',
+          answers: {
+            f_name: '李四测试',
+            f_score: 5,
+            f_source: makeOtherOptionValue('线下活动'),
+          },
+        }),
+      }),
+      form.shareToken,
+    )
+    expect(sub.status).toBe(201)
+
+    // 1. Direct exportResponsesXlsx returns valid PK zip buffer
+    const exported = await exportResponsesXlsx(form.id)
+    expect(exported).not.toBeNull()
+    expect(exported!.filename).toContain('.xlsx')
+    expect(exported!.buffer[0]).toBe(0x50) // 'P'
+    expect(exported!.buffer[1]).toBe(0x4b) // 'K'
+
+    // Parse back with SheetJS to verify headers, rows, and filtered layout fields
+    const mod = (await import('xlsx')) as unknown as Record<string, unknown>
+    const XLSX = (mod.default ?? mod) as typeof import('xlsx')
+    const wb = XLSX.read(exported!.buffer, { type: 'buffer' })
+    const ws = wb.Sheets[wb.SheetNames[0]]
+    const aoa = XLSX.utils.sheet_to_json<Array<unknown>>(ws, { header: 1 })
+    expect(aoa[0]).toEqual(['回执编号', '提交时间', '提交人', '关联任务ID', '姓名', '评分', '来源'])
+    expect(aoa[1][2]).toBe('李四')
+    expect(aoa[1][4]).toBe('李四测试')
+    expect(aoa[1][5]).toBe(5)
+    expect(aoa[1][6]).toBe('其他：线下活动')
+
+    // 2. HTTP ?format=xlsx endpoint returns proper Content-Type
+    const httpRes = await handleExportCsv(
+      new Request(`http://localhost/apps/forms/api/forms/${form.id}/export?format=xlsx`, {
+        headers: authHeaders,
+      }),
+      form.id,
+    )
+    expect(httpRes.status).toBe(200)
+    expect(httpRes.headers.get('Content-Type')).toContain(
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+
+    // 3. 60s signed download link works without Bearer token
+    const signRes = await handleSignDownload(
+      new Request('http://localhost/apps/forms/api/downloads/sign', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ exportFormId: form.id, format: 'xlsx' }),
+      }),
+    )
+    expect(signRes.status).toBe(200)
+    const signData = (await signRes.json()) as {
+      downloadUrl: string
+      filename: string
+    }
+    expect(signData.downloadUrl).toMatch(/^\/apps\/forms\/api\/downloads\//)
+    const shortToken = signData.downloadUrl.split('/').pop()!
+    const dlRes = await handleShortDownload(
+      new Request(`http://localhost${signData.downloadUrl}`),
+      shortToken,
+    )
+    expect(dlRes.status).toBe(200)
+    const dlBuf = Buffer.from(await dlRes.arrayBuffer())
+    expect(dlBuf[0]).toBe(0x50)
+    expect(dlBuf[1]).toBe(0x4b)
   })
 })

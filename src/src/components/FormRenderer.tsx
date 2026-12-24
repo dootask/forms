@@ -21,12 +21,17 @@ interface FormRendererProps {
   title: string
   description?: string
   fields: Array<FormField>
+  allFields?: Array<FormField>
   answers: Record<string, unknown>
   optionUsage?: Record<string, Record<string, number>>
   onChange: (fieldId: string, value: unknown) => void
   onUploadFile?: (field: FormField, file: File) => Promise<UploadedFileRef>
   errors?: Record<string, string>
   disabled?: boolean
+  showHeader?: boolean
+  pageTitle?: string
+  pageDescription?: string
+  questionStartIndex?: number
 }
 
 function formatBytes(bytes: number): string {
@@ -70,19 +75,27 @@ export function FormRenderer({
   title,
   description,
   fields,
+  allFields,
   answers,
   optionUsage,
   onChange,
   onUploadFile,
   errors = {},
   disabled = false,
+  showHeader = true,
+  pageTitle,
+  pageDescription,
+  questionStartIndex = 0,
 }: FormRendererProps) {
   const { t } = useLocale()
   const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null)
   const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({})
 
-  const visibleFields = fields.filter((f) => isFieldVisible(f, answers, fields))
-  let questionNumber = 0
+  const lookupFields = allFields ?? fields
+  const visibleFields = fields.filter(
+    (f) => f.type !== 'page_break' && isFieldVisible(f, answers, lookupFields),
+  )
+  let questionNumber = questionStartIndex
 
   const handleFilePick = async (
     field: FormField,
@@ -129,17 +142,34 @@ export function FormRenderer({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-block p-5 md:p-6">
-        <div className="h-1.5 w-14 rounded-full bg-brand mb-4" />
-        <h1 className="text-xl md:text-2xl font-semibold text-foreground leading-snug">
-          {title || t('formTitlePlaceholder')}
-        </h1>
-        {description ? (
-          <p className="mt-2 text-sm text-text-2 whitespace-pre-wrap leading-relaxed">
-            {description}
-          </p>
-        ) : null}
-      </div>
+      {showHeader ? (
+        <div className="rounded-2xl bg-block p-5 md:p-6">
+          <div className="h-1.5 w-14 rounded-full bg-brand mb-4" />
+          <h1 className="text-xl md:text-2xl font-semibold text-foreground leading-snug">
+            {title || t('formTitlePlaceholder')}
+          </h1>
+          {description ? (
+            <p className="mt-2 text-sm text-text-2 whitespace-pre-wrap leading-relaxed">
+              {description}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {pageTitle || pageDescription ? (
+        <div className="rounded-2xl bg-block px-5 py-4 border-l-4 border-brand space-y-1">
+          {pageTitle ? (
+            <h2 className="text-base font-semibold text-foreground">
+              {pageTitle}
+            </h2>
+          ) : null}
+          {pageDescription ? (
+            <p className="text-xs text-text-2 whitespace-pre-wrap leading-relaxed">
+              {pageDescription}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {visibleFields.length === 0 ? (
         <div className="rounded-2xl bg-block p-8 text-center text-sm text-text-3">

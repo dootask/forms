@@ -1,10 +1,16 @@
 import { badRequest, notFound, readJson, requireUser, tryResolveUser } from '#/lib/auth'
-import { getFormByShareToken } from '#/lib/repo/forms'
+import {
+  exportResponsesCsv,
+  exportResponsesXlsx,
+  getFormById,
+  getFormByShareToken,
+} from '#/lib/repo/forms'
 import {
   createShortDownloadToken,
+  createShortExportToken,
   getUploadedFileRecord,
   readUploadedFileBuffer,
-  resolveShortDownloadToken,
+  resolveShortDownloadEntry,
   saveUploadedFile,
 } from '#/lib/uploads'
 
@@ -154,14 +160,33 @@ export async function handleServeUpload(
   })
 }
 
-/** 签发 60 秒短时下载链接（供 DooTask download(url) 使用，不暴露应用令牌） */
+/** 签发 60 秒短时下载链接（供 DooTask download(url) 使用，不暴露应用令牌；支持附件与 Excel/CSV 导出） */
 export async function handleSignDownload(request: Request): Promise<Response> {
   const auth = await requireUser(request)
   if (auth instanceof Response) return auth
 
-  const body = await readJson<{ fileId?: string }>(request)
+  const body = await readJson<{
+    fileId?: string
+    exportFormId?: string
+    format?: 'xlsx' | 'csv'
+  }>(request)
+
+  if (body?.exportFormId) {
+    const form = getFormById(body.exportFormId.trim())
+    if (!form) return notFound('表单不存在')
+    const fmt: 'xlsx' | 'csv' = body.format === 'csv' ? 'csv' : 'xlsx'
+    const token = createShortExportToken(form.id, fmt, 60_000)
+    const safeTitle =
+      form.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 40) || 'forms'
+    return Response.json({
+      downloadUrl: `/apps/forms/api/downloads/${token}`,
+      filename: `${safeTitle}_responses.${fmt}`,
+      expiresIn: 60,
+    })
+  }
+
   const fileId = body?.fileId?.trim()
-  if (!fileId) return badRequest('缺少 fileId')
+  if (!fileId) return badRequest('缺少 fileId 或 exportFormId')
 
   const record = getUploadedFileRecord(fileId)
   if (!record) return notFound('文件不存在')
@@ -174,20 +199,49 @@ export async function handleSignDownload(request: Request): Promise<Response> {
   })
 }
 
-/** 通过短时下载令牌流式下载附件 */
+/** 通过短时下载令牌流式下载附件或导出的 Excel/CSV 报表 */
 export async function handleShortDownload(
   _request: Request,
   token: string,
 ): Promise<Response> {
-  const fileId = resolveShortDownloadToken(token)
-  if (!fileId) {
+  const entry = resolveShortDownloadEntry(token)
+  if (!entry) {
     return Response.json(
       { error: '下载链接无效或已过期，请重新点击下载', code: 'DOWNLOAD_EXPIRED' },
       { status: 410 },
     )
   }
 
-  const record = getUploadedFileRecord(fileId)
+  if (entry.kind === 'export') {
+    if (entry.format === 'xlsx') {
+      const exported = await exportResponsesXlsx(entry.formId)
+      if (!exported) return notFound('表单不存在')
+      return new Response(new Uint8Array(exported.buffer), {
+        status: 200,
+        headers: {
+          'Content-Type':
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Length': String(exported.buffer.length),
+          'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(exported.filename)}`,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store',
+        },
+      })
+    }
+    const exported = exportResponsesCsv(entry.formId)
+    if (!exported) return notFound('表单不存在')
+    return new Response(exported.csv, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(exported.filename)}`,
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      },
+    })
+  }
+
+  const record = getUploadedFileRecord(entry.fileId)
   if (!record) return notFound('文件不存在')
 
   const buf = readUploadedFileBuffer(record)

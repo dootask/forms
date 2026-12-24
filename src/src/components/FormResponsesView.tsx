@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   ListPlus,
+  Loader2,
   Search,
   Star,
   Trash2,
@@ -100,6 +102,7 @@ export function FormResponsesView({
   const [loadingResp, setLoadingResp] = useState(false)
   const [selected, setSelected] = useState<FormResponseDTO | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  const [exportingFormat, setExportingFormat] = useState<'xlsx' | 'csv' | null>(null)
 
   const [trendDays, setTrendDays] = useState<7 | 14>(7)
   const [stats, setStats] = useState<FormStatsDTO | null>(null)
@@ -193,17 +196,23 @@ export function FormResponsesView({
     }
   }
 
-  const handleExportCsv = async () => {
+  const handleExport = async (format: 'xlsx' | 'csv') => {
+    setExportingFormat(format)
     try {
-      await formsApi.exportCsv(form.id, `${form.title}_responses.csv`)
+      const signed = await formsApi.signExportDownload(form.id, format)
+      await downloadDooTaskFile(signed.downloadUrl, signed.filename)
     } catch (err) {
       await showToast('error', err instanceof Error ? err.message : '导出失败')
+    } finally {
+      setExportingFormat(null)
     }
   }
 
   /** 弹出 DooTask 原生新建任务弹窗并自动预填标题与结构化问答内容 */
   const handleOpenNativeAddTask = async (resp: FormResponseDTO) => {
-    const answerFields = form.fields.filter((f) => f.type !== 'section')
+    const answerFields = form.fields.filter(
+      (f) => f.type !== 'section' && f.type !== 'page_break',
+    )
     const firstTextField = answerFields.find(
       (f) =>
         (f.type === 'text' || f.type === 'textarea' || f.type === 'radio') &&
@@ -481,7 +490,9 @@ export function FormResponsesView({
   }
 
   // 回复列表视图
-  const answerFields = form.fields.filter((f) => f.type !== 'section')
+  const answerFields = form.fields.filter(
+    (f) => f.type !== 'section' && f.type !== 'page_break',
+  )
   const previewFields = answerFields.slice(0, 3)
   const totalPages = Math.max(1, Math.ceil(total / 20))
 
@@ -501,14 +512,34 @@ export function FormResponsesView({
             }}
           />
         </div>
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-fill-button px-3.5 text-xs font-medium text-foreground fm-hover-fill shrink-0"
-        >
-          <Download className="h-3.5 w-3.5" />
-          {t('exportCsv')}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={exportingFormat !== null}
+            onClick={() => void handleExport('xlsx')}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary-soft px-3.5 text-xs font-medium text-primary-text fm-hover-fill disabled:opacity-50"
+          >
+            {exportingFormat === 'xlsx' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+            )}
+            {exportingFormat === 'xlsx' ? t('exporting') : t('exportExcel')}
+          </button>
+          <button
+            type="button"
+            disabled={exportingFormat !== null}
+            onClick={() => void handleExport('csv')}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill disabled:opacity-50"
+          >
+            {exportingFormat === 'csv' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {t('exportCsvShort')}
+          </button>
+        </div>
       </div>
 
       {loadingResp && responses.length === 0 ? (

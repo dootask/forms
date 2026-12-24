@@ -171,10 +171,9 @@ export function readUploadedFileBuffer(record: StoredFileRow): Buffer | null {
 }
 
 // 短时下载令牌（60 秒有效期），避免将 Bearer 应用令牌暴露在下载 URL 中
-interface DownloadTokenEntry {
-  fileId: string
-  expiresAt: number
-}
+export type DownloadTokenEntry =
+  | { kind: 'file'; fileId: string; expiresAt: number }
+  | { kind: 'export'; formId: string; format: 'xlsx' | 'csv'; expiresAt: number }
 
 const DOWNLOAD_TOKENS_KEY = Symbol.for('forms.download-tokens')
 
@@ -186,19 +185,35 @@ function tokenStore(): Map<string, DownloadTokenEntry> {
   return (g[DOWNLOAD_TOKENS_KEY] ??= new Map())
 }
 
-export function createShortDownloadToken(fileId: string, ttlMs = 60_000): string {
-  const store = tokenStore()
-  const now = Date.now()
-  // 顺手清理过期令牌
+function pruneExpiredTokens(store: Map<string, DownloadTokenEntry>, now: number) {
   for (const [k, v] of store.entries()) {
     if (v.expiresAt <= now) store.delete(k)
   }
+}
+
+export function createShortDownloadToken(fileId: string, ttlMs = 60_000): string {
+  const store = tokenStore()
+  const now = Date.now()
+  pruneExpiredTokens(store, now)
   const token = crypto.randomBytes(18).toString('base64url')
-  store.set(token, { fileId, expiresAt: now + ttlMs })
+  store.set(token, { kind: 'file', fileId, expiresAt: now + ttlMs })
   return token
 }
 
-export function resolveShortDownloadToken(token: string): string | null {
+export function createShortExportToken(
+  formId: string,
+  format: 'xlsx' | 'csv',
+  ttlMs = 60_000,
+): string {
+  const store = tokenStore()
+  const now = Date.now()
+  pruneExpiredTokens(store, now)
+  const token = crypto.randomBytes(18).toString('base64url')
+  store.set(token, { kind: 'export', formId, format, expiresAt: now + ttlMs })
+  return token
+}
+
+export function resolveShortDownloadEntry(token: string): DownloadTokenEntry | null {
   const store = tokenStore()
   const entry = store.get(token)
   if (!entry) return null
@@ -206,5 +221,10 @@ export function resolveShortDownloadToken(token: string): string | null {
     store.delete(token)
     return null
   }
-  return entry.fileId
+  return entry
+}
+
+export function resolveShortDownloadToken(token: string): string | null {
+  const entry = resolveShortDownloadEntry(token)
+  return entry?.kind === 'file' ? entry.fileId : null
 }

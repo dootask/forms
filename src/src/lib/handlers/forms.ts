@@ -31,6 +31,7 @@ import {
   deleteResponse,
   duplicateForm,
   exportResponsesCsv,
+  exportResponsesXlsx,
   getFormById,
   getFormStats,
   getResponseById,
@@ -59,7 +60,7 @@ export async function handleGetMe(request: Request): Promise<Response> {
   const bot = getBotConfig()
   return Response.json({
     user: auth,
-    version: process.env.FORMS_VERSION || '0.2.0',
+    version: process.env.FORMS_VERSION || '0.3.0',
     botReady: Boolean(bot.token),
     botName: bot.name,
   })
@@ -479,7 +480,7 @@ export async function handleSubmitResponseAuthenticated(
       fields: form.fields,
     })
     const qaHtml = form.fields
-      .filter((f) => f.type !== 'section')
+      .filter((f) => f.type !== 'section' && f.type !== 'page_break')
       .map((f) => {
         const v = validation.sanitizedAnswers[f.id]
         const txt = v === undefined ? '（未填写）' : formatFieldVal(f, v)
@@ -514,7 +515,7 @@ export async function handleSubmitResponseAuthenticated(
   }
 
   const summaryLines = form.fields
-    .filter((f) => f.type !== 'section')
+    .filter((f) => f.type !== 'section' && f.type !== 'page_break')
     .slice(0, 4)
     .map((f) => {
       const v = validation.sanitizedAnswers[f.id]
@@ -615,7 +616,9 @@ export async function handleConvertResponseToTask(
   }
 
   const defaultTitle = `[${form.title}] ${resp.submitterName} 的提交`
-  const lines = form.fields.map((f) => {
+  const lines = form.fields
+    .filter((f) => f.type !== 'section' && f.type !== 'page_break')
+    .map((f) => {
     const val = resp.answers[f.id]
     const text =
       val === undefined || val === null || val === ''
@@ -678,6 +681,23 @@ export async function handleExportCsv(
 ): Promise<Response> {
   const auth = await requireUser(request)
   if (auth instanceof Response) return auth
+  const url = new URL(request.url)
+  const format = url.searchParams.get('format')?.toLowerCase()
+  if (format === 'xlsx') {
+    const exported = await exportResponsesXlsx(formId)
+    if (!exported) return notFound('表单不存在')
+    return new Response(new Uint8Array(exported.buffer), {
+      status: 200,
+      headers: {
+        'Content-Type':
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Length': String(exported.buffer.length),
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(exported.filename)}`,
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      },
+    })
+  }
   const exported = exportResponsesCsv(formId)
   if (!exported) return notFound('表单不存在')
   return new Response(exported.csv, {
