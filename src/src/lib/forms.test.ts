@@ -889,8 +889,13 @@ describe('Forms core logic', () => {
       theme: 'light',
     })
     expect(html).toBe(
-      '<iframe src="http://localhost:2222/apps/forms/f/tok123?embed=1&hideHeader=1&theme=light" width="100%" height="640" frameborder="0" style="border:0;border-radius:12px;"></iframe>',
+      '<iframe src="http://localhost:2222/apps/forms/f/tok123?embed=1&hideHeader=1&theme=light" width="100%" height="640" frameborder="0" style="border:0;border-radius:12px;color-scheme:light;"></iframe>',
     )
+    expect(
+      buildEmbedIframeCode('http://localhost:2222', 'tok123', {
+        theme: 'dark',
+      }),
+    ).toContain('color-scheme:dark;')
 
     expect(parseEmbedSearchParams('')).toEqual({
       embed: false,

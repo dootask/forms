@@ -41,7 +41,11 @@ export function buildEmbedIframeCode(
   options?: EmbedOptions,
 ): string {
   const src = buildEmbedUrl(origin, shareToken, options)
-  return `<iframe src="${src}" width="100%" height="640" frameborder="0" style="border:0;border-radius:12px;"></iframe>`
+  const scheme =
+    options?.theme === 'dark' || options?.theme === 'light'
+      ? `color-scheme:${options.theme};`
+      : ''
+  return `<iframe src="${src}" width="100%" height="640" frameborder="0" style="border:0;border-radius:12px;${scheme}"></iframe>`
 }
 
 /** 解析公开表单页 URL 查询参数中的嵌入配置 */
