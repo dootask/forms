@@ -60,7 +60,7 @@ export async function handleGetMe(request: Request): Promise<Response> {
   const bot = getBotConfig()
   return Response.json({
     user: auth,
-    version: process.env.FORMS_VERSION || '0.3.1',
+    version: process.env.FORMS_VERSION || '0.3.2',
     botReady: Boolean(bot.token),
     botName: bot.name,
   })

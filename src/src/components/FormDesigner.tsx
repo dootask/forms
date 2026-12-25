@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react'
 import { FormRenderer, scrollToFirstErrorField } from '#/components/FormRenderer'
+import { AppSelect } from '#/components/ui/AppSelect'
 import { formsApi } from '#/lib/api'
 import { pickDooTaskUsers, showToast } from '#/lib/dootask'
 import { useLocale } from '#/lib/i18n'
@@ -648,11 +649,12 @@ export function FormDesigner({
                 <label className="text-xs font-medium text-text-2">
                   {t('selectGroup')}
                 </label>
-                <select
-                  className="fm-input bg-block"
-                  value={settings.targetDialogId ?? ''}
-                  onChange={(e) => {
-                    const id = Number(e.target.value) || null
+                <AppSelect
+                  className="bg-block"
+                  value={settings.targetDialogId ? String(settings.targetDialogId) : ''}
+                  placeholder={`-- ${t('selectGroup')} --`}
+                  onValueChange={(val) => {
+                    const id = Number(val) || null
                     const found = dialogs.find((d) => d.id === id)
                     onSettingsChange({
                       ...settings,
@@ -660,20 +662,22 @@ export function FormDesigner({
                       targetDialogName: found?.name ?? '',
                     })
                   }}
-                >
-                  <option value="">-- {t('selectGroup')} --</option>
-                  {dialogs.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                  {settings.targetDialogId &&
-                  !dialogs.some((d) => d.id === settings.targetDialogId) ? (
-                    <option value={settings.targetDialogId}>
-                      {settings.targetDialogName || `群组 #${settings.targetDialogId}`}
-                    </option>
-                  ) : null}
-                </select>
+                  options={[
+                    { value: '', label: `-- ${t('selectGroup')} --` },
+                    ...dialogs.map((d) => ({ value: String(d.id), label: d.name })),
+                    ...(settings.targetDialogId &&
+                    !dialogs.some((d) => d.id === settings.targetDialogId)
+                      ? [
+                          {
+                            value: String(settings.targetDialogId),
+                            label:
+                              settings.targetDialogName ||
+                              `群组 #${settings.targetDialogId}`,
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               </div>
             ) : null}
           </div>
@@ -705,11 +709,14 @@ export function FormDesigner({
                   <label className="text-xs font-medium text-text-2">
                     {t('selectProject')}
                   </label>
-                  <select
-                    className="fm-input bg-block"
-                    value={settings.targetProjectId ?? ''}
-                    onChange={(e) => {
-                      const id = Number(e.target.value) || null
+                  <AppSelect
+                    className="bg-block"
+                    value={
+                      settings.targetProjectId ? String(settings.targetProjectId) : ''
+                    }
+                    placeholder={`-- ${t('selectProject')} --`}
+                    onValueChange={(val) => {
+                      const id = Number(val) || null
                       const found = projects.find((p) => p.id === id)
                       onSettingsChange({
                         ...settings,
@@ -717,20 +724,22 @@ export function FormDesigner({
                         targetProjectName: found?.name ?? '',
                       })
                     }}
-                  >
-                    <option value="">-- {t('selectProject')} --</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                    {settings.targetProjectId &&
-                    !projects.some((p) => p.id === settings.targetProjectId) ? (
-                      <option value={settings.targetProjectId}>
-                        {settings.targetProjectName || `项目 #${settings.targetProjectId}`}
-                      </option>
-                    ) : null}
-                  </select>
+                    options={[
+                      { value: '', label: `-- ${t('selectProject')} --` },
+                      ...projects.map((p) => ({ value: String(p.id), label: p.name })),
+                      ...(settings.targetProjectId &&
+                      !projects.some((p) => p.id === settings.targetProjectId)
+                        ? [
+                            {
+                              value: String(settings.targetProjectId),
+                              label:
+                                settings.targetProjectName ||
+                                `项目 #${settings.targetProjectId}`,
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-1.5">
@@ -1220,11 +1229,9 @@ export function FormDesigner({
                         {t('pageJumpTitle')}
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-                        <select
-                          className="fm-input h-8 text-xs"
+                        <AppSelect
                           value={field.pageJump?.fieldId ?? ''}
-                          onChange={(e) => {
-                            const fid = e.target.value
+                          onValueChange={(fid) => {
                             if (!fid) {
                               updateField(idx, { pageJump: null })
                               setExpandedJumpId(null)
@@ -1241,59 +1248,57 @@ export function FormDesigner({
                               })
                             }
                           }}
-                        >
-                          <option value="">{t('pageJumpNone')}</option>
-                          {precedingFields.map((pf) => (
-                            <option key={pf.id} value={pf.id}>
-                              {t('conditionWhen')}「{pf.title}」
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: '', label: t('pageJumpNone') },
+                            ...precedingFields.map((pf) => ({
+                              value: pf.id,
+                              label: `${t('conditionWhen')}「${pf.title}」`,
+                            })),
+                          ]}
+                        />
 
                         {field.pageJump?.fieldId ? (
                           <>
-                            <select
-                              className="fm-input h-8 text-xs"
+                            <AppSelect
                               value={field.pageJump.operator}
-                              onChange={(e) =>
+                              onValueChange={(op) =>
                                 updateField(idx, {
                                   pageJump: {
                                     ...field.pageJump!,
-                                    operator: e.target.value as
+                                    operator: op as
                                       | 'equals'
                                       | 'not_equals'
                                       | 'includes',
                                   },
                                 })
                               }
-                            >
-                              <option value="equals">{t('conditionEquals')}</option>
-                              <option value="not_equals">
-                                {t('conditionNotEquals')}
-                              </option>
-                              <option value="includes">{t('conditionIncludes')}</option>
-                            </select>
+                              options={[
+                                { value: 'equals', label: t('conditionEquals') },
+                                {
+                                  value: 'not_equals',
+                                  label: t('conditionNotEquals'),
+                                },
+                                { value: 'includes', label: t('conditionIncludes') },
+                              ]}
+                            />
 
                             {jumpTriggerField?.options &&
                             jumpTriggerField.options.length > 0 ? (
-                              <select
-                                className="fm-input h-8 text-xs"
+                              <AppSelect
                                 value={field.pageJump.value}
-                                onChange={(e) =>
+                                onValueChange={(v) =>
                                   updateField(idx, {
                                     pageJump: {
                                       ...field.pageJump!,
-                                      value: e.target.value,
+                                      value: v,
                                     },
                                   })
                                 }
-                              >
-                                {jumpTriggerField.options.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
+                                options={jumpTriggerField.options.map((opt) => ({
+                                  value: opt,
+                                  label: opt,
+                                }))}
+                              />
                             ) : (
                               <input
                                 type="text"
@@ -1311,28 +1316,27 @@ export function FormDesigner({
                               />
                             )}
 
-                            <select
-                              className="fm-input h-8 text-xs"
+                            <AppSelect
                               value={field.pageJump.targetPageId}
-                              onChange={(e) =>
+                              onValueChange={(targetPageId) =>
                                 updateField(idx, {
                                   pageJump: {
                                     ...field.pageJump!,
-                                    targetPageId: e.target.value,
+                                    targetPageId,
                                   },
                                 })
                               }
-                            >
-                              {laterPages.map((lp) => (
-                                <option key={lp.id} value={lp.id}>
-                                  {t('pageJumpTarget')} {t('pageBadge', { n: lp.index + 1 })}
-                                  {lp.title ? ` · ${lp.title}` : ''}
-                                </option>
-                              ))}
-                              <option value={SUBMIT_PAGE_TARGET}>
-                                {t('pageJumpTarget')} {t('pageJumpSubmit')}
-                              </option>
-                            </select>
+                              options={[
+                                ...laterPages.map((lp) => ({
+                                  value: lp.id,
+                                  label: `${t('pageJumpTarget')} ${t('pageBadge', { n: lp.index + 1 })}${lp.title ? ` · ${lp.title}` : ''}`,
+                                })),
+                                {
+                                  value: SUBMIT_PAGE_TARGET,
+                                  label: `${t('pageJumpTarget')} ${t('pageJumpSubmit')}`,
+                                },
+                              ]}
+                            />
                           </>
                         ) : null}
                       </div>
@@ -1711,11 +1715,9 @@ export function FormDesigner({
                       {t('conditionLogic')}
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                      <select
-                        className="fm-input h-8 text-xs"
+                      <AppSelect
                         value={field.condition?.fieldId ?? ''}
-                        onChange={(e) => {
-                          const fid = e.target.value
+                        onValueChange={(fid) => {
                           if (!fid) {
                             updateField(idx, { condition: null })
                             setExpandedConditionId(null)
@@ -1730,58 +1732,56 @@ export function FormDesigner({
                             })
                           }
                         }}
-                      >
-                        <option value="">{t('conditionNone')}</option>
-                        {precedingFields.map((pf) => (
-                          <option key={pf.id} value={pf.id}>
-                            {t('conditionWhen')}「{pf.title}」
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { value: '', label: t('conditionNone') },
+                          ...precedingFields.map((pf) => ({
+                            value: pf.id,
+                            label: `${t('conditionWhen')}「${pf.title}」`,
+                          })),
+                        ]}
+                      />
 
                       {field.condition?.fieldId ? (
                         <>
-                          <select
-                            className="fm-input h-8 text-xs"
+                          <AppSelect
                             value={field.condition.operator}
-                            onChange={(e) =>
+                            onValueChange={(op) =>
                               updateField(idx, {
                                 condition: {
                                   ...field.condition!,
-                                  operator: e.target.value as
+                                  operator: op as
                                     | 'equals'
                                     | 'not_equals'
                                     | 'includes',
                                 },
                               })
                             }
-                          >
-                            <option value="equals">{t('conditionEquals')}</option>
-                            <option value="not_equals">
-                              {t('conditionNotEquals')}
-                            </option>
-                            <option value="includes">{t('conditionIncludes')}</option>
-                          </select>
+                            options={[
+                              { value: 'equals', label: t('conditionEquals') },
+                              {
+                                value: 'not_equals',
+                                label: t('conditionNotEquals'),
+                              },
+                              { value: 'includes', label: t('conditionIncludes') },
+                            ]}
+                          />
 
                           {triggerField?.options && triggerField.options.length > 0 ? (
-                            <select
-                              className="fm-input h-8 text-xs"
+                            <AppSelect
                               value={field.condition.value}
-                              onChange={(e) =>
+                              onValueChange={(v) =>
                                 updateField(idx, {
                                   condition: {
                                     ...field.condition!,
-                                    value: e.target.value,
+                                    value: v,
                                   },
                                 })
                               }
-                            >
-                              {triggerField.options.map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
-                              ))}
-                            </select>
+                              options={triggerField.options.map((opt) => ({
+                                value: opt,
+                                label: opt,
+                              }))}
+                            />
                           ) : (
                             <input
                               type="text"

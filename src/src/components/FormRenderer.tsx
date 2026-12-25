@@ -8,6 +8,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { SignaturePad } from '#/components/SignaturePad'
+import { AppSelect } from '#/components/ui/AppSelect'
 import { useLocale } from '#/lib/i18n'
 import type { FormField, UploadedFileRef } from '#/lib/types'
 import {
@@ -62,7 +63,7 @@ export function scrollToFirstErrorField(
         window.innerWidth < 768)
     if (!isMobileEnv) {
       const focusable = card.querySelector<HTMLElement>(
-        'input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled)',
+        'input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled), select:not(:disabled), button[role="combobox"]:not(:disabled)',
       )
       if (focusable) {
         focusable.focus({ preventScroll: true })
@@ -315,34 +316,32 @@ export function FormRenderer({
                 ) : null}
 
                 {field.type === 'select' ? (
-                  <select
-                    className="fm-input"
-                    disabled={disabled}
+                  <AppSelect
                     value={String(val ?? '')}
-                    onChange={(e) => onChange(field.id, e.target.value)}
-                  >
-                    <option value="">-- {field.placeholder || '请选择'} --</option>
-                    {(field.options ?? []).map((opt) => {
-                      const limit = field.optionQuotas?.[opt]
-                      const used = optionUsage?.[field.id]?.[opt] ?? 0
-                      const remaining =
-                        typeof limit === 'number' && limit > 0
-                          ? Math.max(0, limit - used)
-                          : null
-                      const isFull = remaining === 0 && val !== opt
-                      const label =
-                        remaining === null
-                          ? opt
-                          : remaining === 0
-                            ? `${opt} (${t('quotaFull')})`
-                            : `${opt} (${t('quotaRemaining', { n: remaining })})`
-                      return (
-                        <option key={opt} value={opt} disabled={isFull}>
-                          {label}
-                        </option>
-                      )
-                    })}
-                  </select>
+                    disabled={disabled}
+                    placeholder={`-- ${field.placeholder || '请选择'} --`}
+                    onValueChange={(next) => onChange(field.id, next)}
+                    className="md:h-9 md:text-sm"
+                    options={[
+                      { value: '', label: `-- ${field.placeholder || '请选择'} --` },
+                      ...(field.options ?? []).map((opt) => {
+                        const limit = field.optionQuotas?.[opt]
+                        const used = optionUsage?.[field.id]?.[opt] ?? 0
+                        const remaining =
+                          typeof limit === 'number' && limit > 0
+                            ? Math.max(0, limit - used)
+                            : null
+                        const isFull = remaining === 0 && val !== opt
+                        const label =
+                          remaining === null
+                            ? opt
+                            : remaining === 0
+                              ? `${opt} (${t('quotaFull')})`
+                              : `${opt} (${t('quotaRemaining', { n: remaining })})`
+                        return { value: opt, label, disabled: isFull }
+                      }),
+                    ]}
+                  />
                 ) : null}
 
                 {field.type === 'radio' ? (
