@@ -6,6 +6,7 @@ description:
   zh: 可视化表单与问卷系统，支持内置模板、条件显示逻辑、对外免登录公开填写与二维码、实时统计看板，以及回复一键转 DooTask 任务。
 author: kuaifan
 website: https://www.dootask.com/
+github: https://github.com/dootask/forms
 tags:
   - 表单
   - 问卷
