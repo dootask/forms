@@ -334,15 +334,15 @@ function FormsWorkspacePage() {
   if (activeForm && draftSettings) {
     const badge = STATUS_BADGE[activeForm.status]
     return (
-      <div className="min-h-dvh flex flex-col">
-        <header className="fm-app-header border-b border-separator bg-surface/90 backdrop-blur sticky top-0 z-30">
+      <div className="min-h-dvh flex flex-col bg-transparent">
+        <header className="fm-app-header bg-transparent">
           <button
             type="button"
             onClick={() => {
               setTitleTipOpen(false)
               setActiveForm(null)
             }}
-            className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill shrink-0"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-fill text-text-2 fm-hover-fill shrink-0"
             title={t('backToList')}
           >
             <ArrowLeft className="h-4 w-4" />
@@ -352,7 +352,7 @@ function FormsWorkspacePage() {
             <button
               type="button"
               onClick={() => setTitleTipOpen((v) => !v)}
-              className="min-w-0 max-w-full text-left text-sm md:text-base font-semibold truncate rounded-md py-0.5 focus:outline-none"
+              className="min-w-0 max-w-full text-left text-[15px] font-semibold tracking-tight text-foreground truncate rounded-md py-0.5 focus:outline-none"
               title={draftTitle || activeForm.title}
               aria-expanded={titleTipOpen}
             >
@@ -384,7 +384,7 @@ function FormsWorkspacePage() {
             <button
               type="button"
               onClick={() => void handleToggleSubscription(activeForm)}
-              className={`inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1.5 rounded-lg sm:px-2.5 text-xs font-medium transition-colors ${
+              className={`inline-flex h-[var(--capsule-height,30px)] md:h-8 w-[var(--capsule-height,30px)] sm:w-auto items-center justify-center gap-1.5 rounded-full sm:px-3 text-xs font-medium transition-colors ${
                 isSubscribed(activeForm)
                   ? 'bg-primary-soft text-primary-text'
                   : 'bg-fill-button text-foreground fm-hover-fill'
@@ -405,7 +405,7 @@ function FormsWorkspacePage() {
             <button
               type="button"
               onClick={() => setShareTarget(activeForm)}
-              className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1.5 rounded-lg bg-fill-button sm:px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+              className="inline-flex h-[var(--capsule-height,30px)] md:h-8 w-[var(--capsule-height,30px)] sm:w-auto items-center justify-center gap-1.5 rounded-full bg-fill-button sm:px-3 text-xs font-medium text-foreground fm-hover-fill"
               title={t('actionShare')}
               aria-label={t('actionShare')}
             >
@@ -417,7 +417,7 @@ function FormsWorkspacePage() {
               <button
                 type="button"
                 onClick={() => void handleStatusChange(activeForm, 'published')}
-                className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1 rounded-lg bg-primary-soft sm:px-2.5 text-xs font-medium text-primary-text"
+                className="inline-flex h-[var(--capsule-height,30px)] md:h-8 w-[var(--capsule-height,30px)] sm:w-auto items-center justify-center gap-1 rounded-full bg-primary-soft sm:px-3 text-xs font-medium text-primary-text"
                 title={t('actionPublish')}
                 aria-label={t('actionPublish')}
               >
@@ -428,7 +428,7 @@ function FormsWorkspacePage() {
               <button
                 type="button"
                 onClick={() => void handleStatusChange(activeForm, 'paused')}
-                className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1 rounded-lg bg-warning-soft sm:px-2.5 text-xs font-medium text-warning-text"
+                className="inline-flex h-[var(--capsule-height,30px)] md:h-8 w-[var(--capsule-height,30px)] sm:w-auto items-center justify-center gap-1 rounded-full bg-warning-soft sm:px-3 text-xs font-medium text-warning-text"
                 title={t('actionPause')}
                 aria-label={t('actionPause')}
               >
@@ -442,7 +442,7 @@ function FormsWorkspacePage() {
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSaveForm()}
-                className="inline-flex h-8 w-8 sm:w-auto items-center justify-center gap-1.5 rounded-lg bg-brand sm:px-3 text-xs font-medium text-white fm-hover-primary disabled:opacity-50"
+                className="inline-flex h-[var(--capsule-height,30px)] md:h-8 w-[var(--capsule-height,30px)] sm:w-auto items-center justify-center gap-1.5 rounded-full bg-brand sm:px-3.5 text-xs font-medium text-white fm-hover-primary disabled:opacity-50"
                 title={saving ? t('saving') : t('save')}
                 aria-label={saving ? t('saving') : t('save')}
               >
@@ -460,8 +460,8 @@ function FormsWorkspacePage() {
         </header>
 
         {/* 二级 Tab */}
-        <div className="border-b border-separator bg-surface px-2.5 sm:px-4 md:px-6">
-          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1 py-2">
+        <div className="px-2.5 sm:px-4 md:px-6 bg-transparent">
+          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1 py-1.5">
             {(
               [
                 { key: 'design', labelKey: 'tabDesign', icon: FileEdit },
@@ -536,13 +536,13 @@ function FormsWorkspacePage() {
   ]
 
   return (
-    <div className="min-h-dvh flex flex-col">
-      <header className="fm-app-header sticky top-0 z-30 bg-canvas/90 backdrop-blur">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand text-white shrink-0">
-            <ClipboardList className="h-4.5 w-4.5" />
+    <div className="min-h-dvh flex flex-col bg-transparent">
+      <header className="fm-app-header bg-transparent">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="h-7 w-7 rounded-lg bg-brand text-white inline-flex items-center justify-center shrink-0">
+            <ClipboardList className="h-4 w-4" />
           </div>
-          <h1 className="text-base md:text-lg font-semibold truncate">
+          <h1 className="text-[15px] font-semibold tracking-tight text-foreground truncate">
             {t('appTitle')}
           </h1>
         </div>
@@ -551,18 +551,18 @@ function FormsWorkspacePage() {
           <button
             type="button"
             onClick={() => setShowTemplates((v) => !v)}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+            className="h-[var(--capsule-height,30px)] md:h-8 px-2.5 sm:px-3 rounded-full bg-fill-button text-[13px] font-medium text-foreground inline-flex items-center justify-center gap-1.5 shrink-0 fm-hover-fill whitespace-nowrap"
           >
-            <LayoutTemplate className="h-3.5 w-3.5 text-primary-text" />
+            <LayoutTemplate className="h-3.5 w-3.5 text-primary-text shrink-0" />
             <span className="hidden sm:inline">{t('fromTemplate')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleCreateBlank()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand px-3 text-xs font-medium text-white fm-hover-primary"
+            className="h-[var(--capsule-height,30px)] md:h-8 px-3 sm:px-3.5 rounded-full bg-brand text-[13px] font-medium text-white inline-flex items-center justify-center gap-1.5 shrink-0 fm-hover-primary whitespace-nowrap"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5 shrink-0" />
             <span className="sm:hidden">{t('newBlankFormShort')}</span>
             <span className="hidden sm:inline">{t('newBlankForm')}</span>
           </button>
