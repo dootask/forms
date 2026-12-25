@@ -60,6 +60,9 @@ menu_items:
     chrome: immersive
     popout: true
     badge_clear_on_open: true
+    background:
+      light: "#F2F3F5"
+      dark: "#0F0F11"
   - key: detail
     label:
       en: Form Details
@@ -68,6 +71,9 @@ menu_items:
     presentation: page
     chrome: immersive
     popout: true
+    background:
+      light: "#F2F3F5"
+      dark: "#0F0F11"
 
 openapi:
   file: ./openapi.yaml

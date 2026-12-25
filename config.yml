@@ -15,8 +15,3 @@ tags:
 categories:
   - collaboration
   - productivity
-openapi:
-  file: ./openapi.yaml
-  service: forms
-  port: 3000
-knowledge_base: ./ai-kb
