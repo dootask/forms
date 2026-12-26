@@ -244,6 +244,35 @@ export async function confirmAction(options: {
   return window.confirm(`${options.title}\n\n${options.content}`)
 }
 
+export async function fetchDooTaskUsers(
+  ids: Array<number>,
+): Promise<Record<number, UserLite>> {
+  const uniqueIds = Array.from(
+    new Set(ids.map((id) => Number(id)).filter((n) => Number.isFinite(n) && n > 0)),
+  )
+  if (uniqueIds.length === 0) return {}
+  const tools = await getHostedTools()
+  if (!tools) return {}
+  try {
+    const profiles = await tools.fetchUsers(uniqueIds)
+    const map: Record<number, UserLite> = {}
+    for (const u of profiles) {
+      const uid = Number(u.userid)
+      if (uid > 0) {
+        map[uid] = {
+          userid: uid,
+          nickname: u.nickname || `用户#${uid}`,
+          email: u.email,
+          avatar: u.userimg,
+        }
+      }
+    }
+    return map
+  } catch {
+    return {}
+  }
+}
+
 export async function pickDooTaskUsers(options?: {
   selected?: Array<number>
   max?: number
@@ -275,6 +304,25 @@ export async function pickDooTaskUsers(options?: {
   }
 }
 
+export async function pickDooTaskGroups(options?: {
+  selected?: Array<number>
+  max?: number
+}): Promise<Array<number> | null> {
+  const tools = await getHostedTools()
+  if (!tools) return null
+  try {
+    const res = await tools.selectUsers({
+      includeGroups: true,
+      onlyGroups: true,
+      max: options?.max ?? 1,
+      selected: options?.selected,
+    })
+    return (res.groups ?? []).map((id) => Number(id)).filter((n) => n > 0)
+  } catch {
+    return null
+  }
+}
+
 export async function openDooTaskTask(taskId: number): Promise<void> {
   const tools = await getHostedTools()
   if (tools) {
@@ -288,6 +336,27 @@ export async function openDooTaskTask(taskId: number): Promise<void> {
   await showToast('info', `Task #${taskId}`)
 }
 
+function ensureTaskHtmlContent(content: string): string {
+  const trimmed = content.trim()
+  if (!trimmed) return ''
+  if (/<(p|div|br|ul|ol|li|hr|h[1-6])\b/i.test(trimmed)) {
+    return trimmed
+  }
+  const esc = (s: string) =>
+    s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;')
+  return trimmed
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((line) => (line ? `<p>${esc(line)}</p>` : '<p><br/></p>'))
+    .join('')
+}
+
 export async function openDooTaskAddTask(params: {
   name: string
   content: string
@@ -297,7 +366,7 @@ export async function openDooTaskAddTask(params: {
   try {
     await tools.addTask({
       name: params.name,
-      content: params.content,
+      content: ensureTaskHtmlContent(params.content),
     })
     return 'opened'
   } catch {

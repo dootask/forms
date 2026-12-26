@@ -580,7 +580,18 @@ export function FormsWorkspacePage() {
       <main className="flex-1 px-4 md:px-6 pt-4 max-w-6xl w-full mx-auto space-y-4 fm-safe-bottom">
         {/* 搜索与状态筛选 */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+          <div className="relative w-full md:w-64 md:order-2 shrink-0">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-3" />
+            <input
+              type="text"
+              className="fm-input with-icon !h-9 md:!h-8 bg-block"
+              placeholder={t('searchPlaceholder')}
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 md:order-1">
             {statusPills.map((pill) => {
               const active = statusFilter === pill.key
               return (
@@ -588,7 +599,7 @@ export function FormsWorkspacePage() {
                   key={pill.key}
                   type="button"
                   onClick={() => setStatusFilter(pill.key)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  className={`inline-flex h-9 md:h-8 items-center justify-center rounded-full px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                     active
                       ? 'bg-brand text-white'
                       : 'bg-block text-text-2 fm-hover-fill'
@@ -598,17 +609,6 @@ export function FormsWorkspacePage() {
                 </button>
               )
             })}
-          </div>
-
-          <div className="relative w-full md:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-3" />
-            <input
-              type="text"
-              className="fm-input with-icon bg-block"
-              placeholder={t('searchPlaceholder')}
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-            />
           </div>
         </div>
 
@@ -625,18 +625,18 @@ export function FormsWorkspacePage() {
               {t('emptyForms')}
             </div>
             <p className="text-xs text-text-2">{t('emptyFormsHint')}</p>
-            <div className="flex items-center justify-center gap-2 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setShowTemplates(true)}
-                className="rounded-xl bg-fill-button px-3.5 py-2 text-xs font-medium text-foreground"
+                className="inline-flex h-10 md:h-8 items-center justify-center rounded-xl md:rounded-lg bg-fill-button px-4 text-sm md:text-[13px] font-medium text-foreground whitespace-nowrap shrink-0 fm-hover-fill"
               >
                 {t('fromTemplate')}
               </button>
               <button
                 type="button"
                 onClick={() => void handleCreateBlank()}
-                className="rounded-xl bg-brand px-3.5 py-2 text-xs font-medium text-white"
+                className="inline-flex h-10 md:h-8 items-center justify-center rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-medium text-white whitespace-nowrap shrink-0 fm-hover-primary"
               >
                 {t('newBlankForm')}
               </button>
@@ -703,32 +703,32 @@ export function FormsWorkspacePage() {
                       <button
                         type="button"
                         onClick={() => openFormWorkspace(form, 'design')}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill px-2.5 text-xs font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
                       >
-                        <FileEdit className="h-3.5 w-3.5" />
+                        <FileEdit className="h-3.5 w-3.5 shrink-0" />
                         {t('actionDesign')}
                       </button>
                       <button
                         type="button"
                         onClick={() => openFormWorkspace(form, 'analytics')}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill px-2.5 text-xs font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
                       >
-                        <BarChart3 className="h-3.5 w-3.5" />
+                        <BarChart3 className="h-3.5 w-3.5 shrink-0" />
                         {t('actionResponses')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setShareTarget(form)}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary-soft px-2.5 text-xs font-medium text-primary-text"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary-soft px-2.5 text-xs font-medium text-primary-text whitespace-nowrap shrink-0"
                       >
-                        <Share2 className="h-3.5 w-3.5" />
+                        <Share2 className="h-3.5 w-3.5 shrink-0" />
                         {t('actionShare')}
                       </button>
 
                       <button
                         type="button"
                         onClick={() => void handleToggleSubscription(form)}
-                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                           isSubscribed(form)
                             ? 'bg-primary-soft text-primary-text'
                             : 'bg-fill text-text-2 fm-hover-fill'
@@ -736,9 +736,9 @@ export function FormsWorkspacePage() {
                         title={isSubscribed(form) ? t('subscribed') : t('subscribe')}
                       >
                         {isSubscribed(form) ? (
-                          <BellRing className="h-3.5 w-3.5" />
+                          <BellRing className="h-3.5 w-3.5 shrink-0" />
                         ) : (
-                          <Bell className="h-3.5 w-3.5" />
+                          <Bell className="h-3.5 w-3.5 shrink-0" />
                         )}
                         {isSubscribed(form) ? t('subscribed') : t('subscribe')}
                       </button>
@@ -748,7 +748,7 @@ export function FormsWorkspacePage() {
                           <button
                             type="button"
                             onClick={() => void handleStatusChange(form, 'paused')}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill shrink-0"
                             title={t('actionPause')}
                           >
                             <PauseCircle className="h-3.5 w-3.5" />
@@ -757,7 +757,7 @@ export function FormsWorkspacePage() {
                           <button
                             type="button"
                             onClick={() => void handleStatusChange(form, 'published')}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-primary-text fm-hover-fill"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-primary-text fm-hover-fill shrink-0"
                             title={t('actionPublish')}
                           >
                             <PlayCircle className="h-3.5 w-3.5" />
@@ -766,7 +766,7 @@ export function FormsWorkspacePage() {
                         <button
                           type="button"
                           onClick={() => void handleDuplicate(form)}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill shrink-0"
                           title={t('actionDuplicate')}
                         >
                           <Copy className="h-3.5 w-3.5" />
@@ -775,7 +775,7 @@ export function FormsWorkspacePage() {
                           <button
                             type="button"
                             onClick={() => void handleStatusChange(form, 'archived')}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-2 fm-hover-fill shrink-0"
                             title={t('actionArchive')}
                           >
                             <Archive className="h-3.5 w-3.5" />
@@ -784,7 +784,7 @@ export function FormsWorkspacePage() {
                           <button
                             type="button"
                             onClick={() => void handleStatusChange(form, 'draft')}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg bg-fill text-primary-text fm-hover-fill"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-primary-text fm-hover-fill shrink-0"
                             title={t('actionUnarchive')}
                           >
                             <ArchiveRestore className="h-3.5 w-3.5" />
@@ -793,7 +793,7 @@ export function FormsWorkspacePage() {
                         <button
                           type="button"
                           onClick={() => void handleDelete(form)}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg bg-danger-soft text-danger-text"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-danger-soft text-danger-text shrink-0"
                           title={t('actionDelete')}
                         >
                           <Trash2 className="h-3.5 w-3.5" />

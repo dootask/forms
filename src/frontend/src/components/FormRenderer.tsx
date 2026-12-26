@@ -321,7 +321,6 @@ export function FormRenderer({
                     disabled={disabled}
                     placeholder={`-- ${field.placeholder || '请选择'} --`}
                     onValueChange={(next) => onChange(field.id, next)}
-                    className="md:h-9 md:text-sm"
                     options={[
                       { value: '', label: `-- ${field.placeholder || '请选择'} --` },
                       ...(field.options ?? []).map((opt) => {
@@ -661,7 +660,7 @@ export function FormRenderer({
                             </div>
                           ) : null}
                           {!disabled && files.length < max ? (
-                            <label className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-button px-3.5 text-xs font-medium text-foreground fm-hover-fill cursor-pointer">
+                            <label className="inline-flex h-9 md:h-8 items-center gap-1.5 rounded-xl md:rounded-lg bg-fill-button px-3.5 text-xs font-medium text-foreground fm-hover-fill cursor-pointer whitespace-nowrap">
                               {busy ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               ) : (
@@ -736,7 +735,7 @@ export function FormRenderer({
                             </div>
                           ) : null}
                           {!disabled && files.length < max ? (
-                            <label className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-button px-3.5 text-xs font-medium text-foreground fm-hover-fill cursor-pointer">
+                            <label className="inline-flex h-9 md:h-8 items-center gap-1.5 rounded-xl md:rounded-lg bg-fill-button px-3.5 text-xs font-medium text-foreground fm-hover-fill cursor-pointer whitespace-nowrap">
                               {busy ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               ) : (

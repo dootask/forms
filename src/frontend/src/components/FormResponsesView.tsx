@@ -14,11 +14,13 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { UserAvatar } from '@/components/ui/UserAvatar'
 import { formsApi } from '@/lib/api'
 import { useBackLayer } from '@/lib/back-intercept'
 import {
   confirmAction,
   downloadDooTaskFile,
+  fetchDooTaskUsers,
   openDooTaskAddTask,
   openDooTaskTask,
   previewDooTaskImages,
@@ -33,6 +35,7 @@ import type {
   FormResponseDTO,
   FormStatsDTO,
   UploadedFileRef,
+  UserLite,
 } from '@/lib/types'
 import { useAnimatedPresence } from '@/lib/use-animated-presence'
 import { formatOptionDisplay } from '@/lib/validation'
@@ -63,6 +66,20 @@ function escapeHtml(s: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function formatTaskQaHtml(title: string, text: string): string {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+  if (lines.length <= 1) {
+    return `<p><strong>${escapeHtml(title)}：</strong>${escapeHtml(lines[0] ?? '')}</p>`
+  }
+  const first = `<p><strong>${escapeHtml(title)}：</strong>${escapeHtml(lines[0])}</p>`
+  const rest = lines
+    .slice(1)
+    .map((line) => (line ? `<p>${escapeHtml(line)}</p>` : '<p><br/></p>'))
+    .join('')
+  return first + rest
 }
 
 function formatAnswerText(field: FormField | undefined, val: unknown): string {
@@ -106,6 +123,9 @@ export function FormResponsesView({
   const [selected, setSelected] = useState<FormResponseDTO | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
   const [exportingFormat, setExportingFormat] = useState<'xlsx' | 'csv' | null>(null)
+  const [resolvedSubmitters, setResolvedSubmitters] = useState<
+    Record<number, UserLite>
+  >({})
 
   const [trendDays, setTrendDays] = useState<7 | 14>(7)
   const [stats, setStats] = useState<FormStatsDTO | null>(null)
@@ -181,6 +201,56 @@ export function FormResponsesView({
       void loadStats()
     }
   }, [mode, loadResponses, loadStats])
+
+  useEffect(() => {
+    if (mode !== 'responses') return
+    const ids = Array.from(
+      new Set(
+        [...responses, ...(selected ? [selected] : [])]
+          .filter((r) => !r.isAnonymous && r.submitterId && r.submitterId > 0)
+          .map((r) => Number(r.submitterId)),
+      ),
+    )
+    if (ids.length === 0) return
+    let cancelled = false
+    Promise.all([
+      formsApi.resolveUsers(ids).catch(() => null),
+      fetchDooTaskUsers(ids).catch(() => ({})),
+    ]).then(([apiRes, hostUsers]) => {
+      if (cancelled) return
+      setResolvedSubmitters((prev) => {
+        const next = { ...prev }
+        if (apiRes?.users) {
+          for (const [k, u] of Object.entries(apiRes.users)) {
+            const uid = Number(k)
+            if (uid > 0) next[uid] = { ...next[uid], ...u }
+          }
+        }
+        for (const [k, u] of Object.entries(hostUsers)) {
+          const uid = Number(k)
+          if (uid > 0) {
+            next[uid] = {
+              ...next[uid],
+              ...u,
+              avatar: u.avatar || next[uid]?.avatar,
+            }
+          }
+        }
+        return next
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [mode, responses, selected])
+
+  const getSubmitterAvatar = (resp: FormResponseDTO): string | undefined => {
+    if (resp.isAnonymous) return undefined
+    if (resp.submitterId && resolvedSubmitters[resp.submitterId]?.avatar) {
+      return resolvedSubmitters[resp.submitterId].avatar
+    }
+    return resp.submitterAvatar || undefined
+  }
 
   // 支持机器人消息卡片深链直达指定回复详情抽屉
   useEffect(() => {
@@ -287,7 +357,7 @@ export function FormResponsesView({
 
     const qaRows = answerFields.map((f) => {
       const text = formatAnswerText(f, resp.answers[f.id])
-      return `<p><strong>${escapeHtml(f.title)}：</strong>${escapeHtml(text)}</p>`
+      return formatTaskQaHtml(f.title, text)
     })
     const content = [
       `<p><strong>来源表单：</strong>${escapeHtml(form.title)}</p>`,
@@ -558,12 +628,12 @@ export function FormResponsesView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="relative flex-1 max-w-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div className="relative w-full md:flex-1 md:max-w-sm">
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-3" />
           <input
             type="text"
-            className="fm-input with-icon"
+            className="fm-input with-icon !h-9 md:!h-8 bg-block"
             placeholder={t('searchResponsesPlaceholder')}
             value={keyword}
             onChange={(e) => {
@@ -572,17 +642,17 @@ export function FormResponsesView({
             }}
           />
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             disabled={exportingFormat !== null}
             onClick={() => void handleExport('xlsx')}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-primary-soft px-3.5 text-xs font-medium text-primary-text fm-hover-fill disabled:opacity-50"
+            className="inline-flex h-9 md:h-8 items-center justify-center gap-1.5 rounded-xl md:rounded-lg bg-primary-soft px-3.5 text-xs font-medium text-primary-text fm-hover-fill disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {exportingFormat === 'xlsx' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
             ) : (
-              <FileSpreadsheet className="h-3.5 w-3.5" />
+              <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" />
             )}
             {exportingFormat === 'xlsx' ? t('exporting') : t('exportExcel')}
           </button>
@@ -590,12 +660,12 @@ export function FormResponsesView({
             type="button"
             disabled={exportingFormat !== null}
             onClick={() => void handleExport('csv')}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill disabled:opacity-50"
+            className="inline-flex h-9 md:h-8 items-center justify-center gap-1.5 rounded-xl md:rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {exportingFormat === 'csv' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
             ) : (
-              <Download className="h-3.5 w-3.5" />
+              <Download className="h-3.5 w-3.5 shrink-0" />
             )}
             {t('exportCsvShort')}
           </button>
@@ -636,7 +706,15 @@ export function FormResponsesView({
                     className="border-b border-separator last:border-0 cursor-pointer fm-hover-fill"
                   >
                     <td className="px-4 py-3 font-medium whitespace-nowrap">
-                      {resp.submitterName}
+                      <span className="inline-flex items-center gap-2">
+                        <UserAvatar
+                          name={resp.submitterName}
+                          avatar={getSubmitterAvatar(resp)}
+                          seed={resp.submitterId ?? resp.submitterName}
+                          size="sm"
+                        />
+                        <span>{resp.submitterName}</span>
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-xs font-mono text-text-2 whitespace-nowrap">
                       {resp.receiptCode || '—'}
@@ -696,8 +774,16 @@ export function FormResponsesView({
                 className="rounded-2xl bg-block p-4 space-y-2 cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-sm">{resp.submitterName}</span>
-                  <span className="text-xs text-text-3 tabular-nums">
+                  <span className="inline-flex items-center gap-2 font-medium text-sm min-w-0">
+                    <UserAvatar
+                      name={resp.submitterName}
+                      avatar={getSubmitterAvatar(resp)}
+                      seed={resp.submitterId ?? resp.submitterName}
+                      size="sm"
+                    />
+                    <span className="truncate">{resp.submitterName}</span>
+                  </span>
+                  <span className="text-xs text-text-3 tabular-nums shrink-0">
                     {formatDateTime(resp.submittedAt)}
                   </span>
                 </div>
@@ -743,7 +829,7 @@ export function FormResponsesView({
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="rounded-lg bg-block px-3 py-1.5 text-text-2 disabled:opacity-40"
+                className="inline-flex h-9 md:h-8 items-center rounded-lg bg-block px-3 text-text-2 disabled:opacity-40 whitespace-nowrap shrink-0"
               >
                 上一页
               </button>
@@ -754,7 +840,7 @@ export function FormResponsesView({
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="rounded-lg bg-block px-3 py-1.5 text-text-2 disabled:opacity-40"
+                className="inline-flex h-9 md:h-8 items-center rounded-lg bg-block px-3 text-text-2 disabled:opacity-40 whitespace-nowrap shrink-0"
               >
                 下一页
               </button>
@@ -798,9 +884,17 @@ export function FormResponsesView({
                 <div className="text-sm font-semibold truncate">
                   {t('responseDetail')}
                 </div>
-                <div className="text-xs text-text-2 truncate">
-                  {activeSelected.submitterName} · {formatDateTime(activeSelected.submittedAt)}
-                  {activeSelected.receiptCode ? ` · ${activeSelected.receiptCode}` : ''}
+                <div className="flex items-center gap-1.5 text-xs text-text-2 min-w-0">
+                  <UserAvatar
+                    name={activeSelected.submitterName}
+                    avatar={getSubmitterAvatar(activeSelected)}
+                    seed={activeSelected.submitterId ?? activeSelected.submitterName}
+                    size="xs"
+                  />
+                  <span className="truncate">
+                    {activeSelected.submitterName} · {formatDateTime(activeSelected.submittedAt)}
+                    {activeSelected.receiptCode ? ` · ${activeSelected.receiptCode}` : ''}
+                  </span>
                 </div>
               </div>
             </div>
@@ -909,18 +1003,18 @@ export function FormResponsesView({
                 <button
                   type="button"
                   onClick={() => void openDooTaskTask(activeSelected.linkedTaskId!)}
-                  className="w-full inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary-soft text-sm font-semibold text-primary-text"
+                  className="w-full inline-flex h-10 md:h-8 items-center justify-center gap-2 rounded-xl md:rounded-lg bg-primary-soft px-4 text-sm md:text-[13px] font-semibold text-primary-text whitespace-nowrap"
                 >
-                  <ExternalLink className="h-4 w-4" />
+                  <ExternalLink className="h-4 w-4 shrink-0" />
                   {t('openLinkedTask')} (#{activeSelected.linkedTaskId})
                 </button>
               ) : null}
               <button
                 type="button"
                 onClick={() => void handleOpenNativeAddTask(activeSelected)}
-                className="w-full inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+                className="w-full inline-flex h-10 md:h-8 items-center justify-center gap-2 rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-semibold text-white fm-hover-primary whitespace-nowrap"
               >
-                <ListPlus className="h-4 w-4" />
+                <ListPlus className="h-4 w-4 shrink-0" />
                 {t('convertToTaskNative')}
               </button>
             </div>

@@ -21,6 +21,7 @@ import {
   Link2,
   ListChecks,
   Mail,
+  MessagesSquare,
   Monitor,
   Paperclip,
   PenTool,
@@ -37,8 +38,15 @@ import {
 } from 'lucide-react'
 import { FormRenderer, scrollToFirstErrorField } from '@/components/FormRenderer'
 import { AppSelect } from '@/components/ui/AppSelect'
+import { UserAvatar } from '@/components/ui/UserAvatar'
 import { formsApi } from '@/lib/api'
-import { pickDooTaskUsers, showToast } from '@/lib/dootask'
+import {
+  fetchDooTaskUsers,
+  pickDooTaskGroups,
+  pickDooTaskUsers,
+  showToast,
+  useDooTask,
+} from '@/lib/dootask'
 import { useLocale } from '@/lib/i18n'
 import {
   SUBMIT_PAGE_TARGET,
@@ -121,6 +129,7 @@ export function FormDesigner({
   onSettingsChange,
 }: FormDesignerProps) {
   const { t } = useLocale()
+  const { hosted } = useDooTask()
   const [previewing, setPreviewing] = useState(false)
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop')
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, unknown>>({})
@@ -164,14 +173,32 @@ export function FormDesigner({
     )
     if (ids.length === 0) return
     let cancelled = false
-    formsApi
-      .resolveUsers(ids)
-      .then((res) => {
-        if (!cancelled) {
-          setResolvedUsers((prev) => ({ ...prev, ...res.users }))
+    Promise.all([
+      formsApi.resolveUsers(ids).catch(() => null),
+      fetchDooTaskUsers(ids).catch(() => ({})),
+    ]).then(([apiRes, hostUsers]) => {
+      if (cancelled) return
+      setResolvedUsers((prev) => {
+        const next = { ...prev }
+        if (apiRes?.users) {
+          for (const [k, u] of Object.entries(apiRes.users)) {
+            const uid = Number(k)
+            if (uid > 0) next[uid] = { ...next[uid], ...u }
+          }
         }
+        for (const [k, u] of Object.entries(hostUsers)) {
+          const uid = Number(k)
+          if (uid > 0) {
+            next[uid] = {
+              ...next[uid],
+              ...u,
+              avatar: u.avatar || next[uid]?.avatar,
+            }
+          }
+        }
+        return next
       })
-      .catch(() => {})
+    })
     return () => {
       cancelled = true
     }
@@ -357,6 +384,42 @@ export function FormDesigner({
       })
     }
 
+    const handlePickTargetGroup = async () => {
+      const picked = await pickDooTaskGroups({
+        selected: settings.targetDialogId ? [settings.targetDialogId] : [],
+        max: 1,
+      })
+      if (picked === null) return
+      const nextId = picked[0] ?? null
+      if (!nextId) {
+        onSettingsChange({
+          ...settings,
+          targetDialogId: null,
+          targetDialogName: '',
+        })
+        return
+      }
+      let found = dialogs.find((d) => d.id === nextId)
+      if (!found) {
+        const refreshed = await formsApi.listDialogs().catch(() => null)
+        if (refreshed?.items) {
+          dialogsLoadedRef.current = true
+          setDialogs(refreshed.items)
+          found = refreshed.items.find((d) => d.id === nextId)
+        }
+      }
+      onSettingsChange({
+        ...settings,
+        targetDialogId: nextId,
+        targetDialogName:
+          found?.name ||
+          (nextId === settings.targetDialogId
+            ? settings.targetDialogName ?? ''
+            : '') ||
+          `群组 #${nextId}`,
+      })
+    }
+
     const handleSendTest = async () => {
       setSendingTest(true)
       try {
@@ -440,9 +503,9 @@ export function FormDesigner({
           ) : null}
         </div>
 
-        <div className="rounded-2xl bg-block p-5 space-y-4">
+        <div className="rounded-2xl bg-block p-5 space-y-4 min-w-0 overflow-hidden">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <label className="text-xs font-medium text-text-2">
                 {t('settingsMaxResponses')}
               </label>
@@ -461,7 +524,7 @@ export function FormDesigner({
                 }}
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 min-w-0">
               <label className="text-xs font-medium text-text-2">
                 {t('settingsDeadline')}
               </label>
@@ -515,81 +578,78 @@ export function FormDesigner({
           </div>
 
           <div className="space-y-3 pt-2 border-t border-separator">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-sm font-medium">{t('settingsNotifyUsers')}</div>
-                <div className="text-xs text-text-2">
-                  {t('settingsNotifyUsersDesc')}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handlePickNotifyUsers}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill"
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  {t('pickUsers')}
-                </button>
-                {(settings.notifyUserIds?.length ?? 0) > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSettingsChange({ ...settings, notifyUserIds: [] })
-                    }
-                    className="h-8 rounded-lg px-2.5 text-xs text-text-2 fm-hover-fill"
-                  >
-                    {t('clearUsers')}
-                  </button>
-                ) : null}
+            <div>
+              <div className="text-sm font-medium">{t('settingsNotifyUsers')}</div>
+              <div className="text-xs text-text-2">
+                {t('settingsNotifyUsersDesc')}
               </div>
             </div>
 
-            {(settings.notifyUserIds?.length ?? 0) > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {settings.notifyUserIds!.map((uid) => {
-                  const profile = resolvedUsers[uid]
-                  const displayName = profile?.nickname || `用户#${uid}`
-                  return (
-                    <span
-                      key={uid}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft pl-1.5 pr-2 py-1 text-xs font-medium text-primary-text"
-                    >
-                      {profile?.avatar ? (
-                        <img
-                          src={profile.avatar}
-                          alt={displayName}
-                          className="h-5 w-5 rounded-full object-cover"
-                        />
-                      ) : (
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-brand text-[10px] font-semibold text-white">
-                          {displayName.slice(0, 1)}
-                        </span>
-                      )}
-                      <span>{displayName}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSettingsChange({
-                            ...settings,
-                            notifyUserIds: (settings.notifyUserIds ?? []).filter(
-                              (id) => id !== uid,
-                            ),
-                          })
-                        }
-                        className="ml-0.5 rounded-full p-0.5 hover:bg-fill"
-                        aria-label="Remove"
+            <div className="flex items-start gap-2">
+              <div className="flex min-h-10 md:min-h-8 flex-1 min-w-0 flex-wrap items-center gap-1.5 rounded-[10px] md:rounded-lg bg-fill px-2.5 py-1">
+                {(settings.notifyUserIds?.length ?? 0) > 0 ? (
+                  settings.notifyUserIds!.map((uid) => {
+                    const profile = resolvedUsers[uid]
+                    const displayName = profile?.nickname || `用户#${uid}`
+                    return (
+                      <span
+                        key={uid}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft pl-1 pr-2 py-0.5 text-xs font-medium text-primary-text max-w-full"
                       >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  )
-                })}
+                        <UserAvatar
+                          name={displayName}
+                          avatar={profile?.avatar}
+                          seed={uid}
+                          size="sm"
+                        />
+                        <span className="truncate">{displayName}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSettingsChange({
+                              ...settings,
+                              notifyUserIds: (settings.notifyUserIds ?? []).filter(
+                                (id) => id !== uid,
+                              ),
+                            })
+                          }
+                          className="ml-0.5 rounded-full p-0.5 hover:bg-fill shrink-0"
+                          aria-label="Remove"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    )
+                  })
+                ) : (
+                  <span className="text-xs text-text-3 truncate">
+                    {t('notifyUsersPlaceholder')}
+                  </span>
+                )}
               </div>
-            ) : null}
+              <button
+                type="button"
+                onClick={() => void handlePickNotifyUsers()}
+                className="inline-flex h-10 md:h-8 items-center gap-1.5 rounded-[10px] md:rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
+              >
+                <Users className="h-3.5 w-3.5 shrink-0" />
+                {t('pickUsers')}
+              </button>
+              {(settings.notifyUserIds?.length ?? 0) > 0 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSettingsChange({ ...settings, notifyUserIds: [] })
+                  }
+                  className="inline-flex h-10 md:h-8 items-center rounded-[10px] md:rounded-lg px-2.5 text-xs text-text-2 fm-hover-fill whitespace-nowrap shrink-0"
+                >
+                  {t('clearUsers')}
+                </button>
+              ) : null}
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-block-2 px-3.5 py-2.5">
-              <div className="flex items-center gap-2 text-xs">
+              <div className="flex items-center gap-2 text-xs min-w-0">
                 {botReady ? (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-brand shrink-0" />
@@ -608,9 +668,9 @@ export function FormDesigner({
                 type="button"
                 disabled={sendingTest}
                 onClick={() => void handleSendTest()}
-                className="inline-flex h-7 items-center gap-1 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill disabled:opacity-50"
+                className="inline-flex h-9 md:h-8 items-center gap-1.5 rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill disabled:opacity-50 whitespace-nowrap shrink-0"
               >
-                <Send className="h-3 w-3" />
+                <Send className="h-3 w-3 shrink-0" />
                 {sendingTest ? t('sendingTestNotify') : t('sendTestNotify')}
               </button>
             </div>
@@ -645,39 +705,102 @@ export function FormDesigner({
             </div>
 
             {settings.autoPushGroupEnabled ? (
-              <div className="space-y-1.5 rounded-xl bg-block-2 p-3.5">
+              <div className="space-y-1.5 rounded-xl bg-block-2 p-3.5 min-w-0">
                 <label className="text-xs font-medium text-text-2">
                   {t('selectGroup')}
                 </label>
-                <AppSelect
-                  className="bg-block"
-                  value={settings.targetDialogId ? String(settings.targetDialogId) : ''}
-                  placeholder={`-- ${t('selectGroup')} --`}
-                  onValueChange={(val) => {
-                    const id = Number(val) || null
-                    const found = dialogs.find((d) => d.id === id)
-                    onSettingsChange({
-                      ...settings,
-                      targetDialogId: id,
-                      targetDialogName: found?.name ?? '',
-                    })
-                  }}
-                  options={[
-                    { value: '', label: `-- ${t('selectGroup')} --` },
-                    ...dialogs.map((d) => ({ value: String(d.id), label: d.name })),
-                    ...(settings.targetDialogId &&
-                    !dialogs.some((d) => d.id === settings.targetDialogId)
-                      ? [
-                          {
-                            value: String(settings.targetDialogId),
-                            label:
+                {hosted ? (
+                  <div className="flex items-center gap-2">
+                    <div
+                      onClick={() => void handlePickTargetGroup()}
+                      className="flex min-h-10 md:min-h-8 flex-1 min-w-0 items-center gap-1.5 rounded-[10px] md:rounded-lg bg-block px-2.5 py-1 border-[1.5px] border-transparent hover:border-[var(--brand)]/40 cursor-pointer transition-colors"
+                    >
+                      {settings.targetDialogId ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft pl-2 pr-1.5 py-0.5 text-xs font-medium text-primary-text max-w-full">
+                          <MessagesSquare className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">
+                            {dialogs.find((d) => d.id === settings.targetDialogId)
+                              ?.name ||
                               settings.targetDialogName ||
-                              `群组 #${settings.targetDialogId}`,
-                          },
-                        ]
-                      : []),
-                  ]}
-                />
+                              `群组 #${settings.targetDialogId}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onSettingsChange({
+                                ...settings,
+                                targetDialogId: null,
+                                targetDialogName: '',
+                              })
+                            }}
+                            className="ml-0.5 rounded-full p-0.5 hover:bg-fill shrink-0"
+                            aria-label={t('clearGroup')}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ) : (
+                        <span className="text-xs text-text-3 truncate">
+                          {t('selectGroupPlaceholder')}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handlePickTargetGroup()}
+                      className="inline-flex h-10 md:h-8 items-center gap-1.5 rounded-[10px] md:rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
+                    >
+                      <MessagesSquare className="h-3.5 w-3.5 shrink-0" />
+                      {t('pickGroup')}
+                    </button>
+                    {settings.targetDialogId ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSettingsChange({
+                            ...settings,
+                            targetDialogId: null,
+                            targetDialogName: '',
+                          })
+                        }
+                        className="inline-flex h-10 md:h-8 items-center rounded-[10px] md:rounded-lg px-2.5 text-xs text-text-2 fm-hover-fill whitespace-nowrap shrink-0"
+                      >
+                        {t('clearGroup')}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : (
+                  <AppSelect
+                    className="bg-block"
+                    value={settings.targetDialogId ? String(settings.targetDialogId) : ''}
+                    placeholder={`-- ${t('selectGroup')} --`}
+                    onValueChange={(val) => {
+                      const id = Number(val) || null
+                      const found = dialogs.find((d) => d.id === id)
+                      onSettingsChange({
+                        ...settings,
+                        targetDialogId: id,
+                        targetDialogName: found?.name ?? '',
+                      })
+                    }}
+                    options={[
+                      { value: '', label: `-- ${t('selectGroup')} --` },
+                      ...dialogs.map((d) => ({ value: String(d.id), label: d.name })),
+                      ...(settings.targetDialogId &&
+                      !dialogs.some((d) => d.id === settings.targetDialogId)
+                        ? [
+                            {
+                              value: String(settings.targetDialogId),
+                              label:
+                                settings.targetDialogName ||
+                                `群组 #${settings.targetDialogId}`,
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                )}
               </div>
             ) : null}
           </div>
@@ -763,51 +886,72 @@ export function FormDesigner({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-text-2">
-                      {t('taskOwnersLabel')}
-                    </span>
+                <div className="space-y-1.5 min-w-0">
+                  <label className="text-xs font-medium text-text-2">
+                    {t('taskOwnersLabel')}
+                  </label>
+                  <div className="flex items-start gap-2">
+                    <div className="flex min-h-10 md:min-h-8 flex-1 min-w-0 flex-wrap items-center gap-1.5 rounded-[10px] md:rounded-lg bg-block px-2.5 py-1">
+                      {(settings.taskOwnerIds?.length ?? 0) > 0 ? (
+                        settings.taskOwnerIds!.map((uid) => {
+                          const profile = resolvedUsers[uid]
+                          const displayName = profile?.nickname || `用户#${uid}`
+                          return (
+                            <span
+                              key={uid}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-primary-soft pl-1 pr-2 py-0.5 text-xs font-medium text-primary-text max-w-full"
+                            >
+                              <UserAvatar
+                                name={displayName}
+                                avatar={profile?.avatar}
+                                seed={uid}
+                                size="sm"
+                              />
+                              <span className="truncate">{displayName}</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSettingsChange({
+                                    ...settings,
+                                    taskOwnerIds: (settings.taskOwnerIds ?? []).filter(
+                                      (id) => id !== uid,
+                                    ),
+                                  })
+                                }
+                                className="rounded-full p-0.5 hover:bg-fill shrink-0"
+                                aria-label="Remove owner"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          )
+                        })
+                      ) : (
+                        <span className="text-xs text-text-3 truncate">
+                          {t('taskOwnersPlaceholder')}
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => void handlePickTaskOwners()}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill"
+                      className="inline-flex h-10 md:h-8 items-center gap-1.5 rounded-[10px] md:rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
                     >
-                      <Users className="h-3 w-3" />
+                      <Users className="h-3.5 w-3.5 shrink-0" />
                       {t('pickUsers')}
                     </button>
+                    {(settings.taskOwnerIds?.length ?? 0) > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSettingsChange({ ...settings, taskOwnerIds: [] })
+                        }
+                        className="inline-flex h-10 md:h-8 items-center rounded-[10px] md:rounded-lg px-2.5 text-xs text-text-2 fm-hover-fill whitespace-nowrap shrink-0"
+                      >
+                        {t('clearUsers')}
+                      </button>
+                    ) : null}
                   </div>
-                  {(settings.taskOwnerIds?.length ?? 0) > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {settings.taskOwnerIds!.map((uid) => {
-                        const profile = resolvedUsers[uid]
-                        const displayName = profile?.nickname || `用户#${uid}`
-                        return (
-                          <span
-                            key={uid}
-                            className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-xs font-medium text-primary-text"
-                          >
-                            <span>{displayName}</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onSettingsChange({
-                                  ...settings,
-                                  taskOwnerIds: (settings.taskOwnerIds ?? []).filter(
-                                    (id) => id !== uid,
-                                  ),
-                                })
-                              }
-                              className="rounded-full p-0.5 hover:bg-fill"
-                              aria-label="Remove owner"
-                            >
-                              <X className="h-3 w-3" />
-                            </button>
-                          </span>
-                        )
-                      })}
-                    </div>
-                  ) : null}
                 </div>
               </div>
             ) : null}
@@ -820,37 +964,37 @@ export function FormDesigner({
   if (previewing) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2 rounded-2xl bg-block px-4 py-2.5">
-          <div className="inline-flex items-center rounded-xl bg-fill p-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-block px-4 py-2.5">
+          <div className="inline-flex items-center rounded-xl bg-fill p-0.5">
             <button
               type="button"
               onClick={() => setPreviewDevice('desktop')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`inline-flex h-8 md:h-7 items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 previewDevice === 'desktop'
                   ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
                   : 'text-text-2'
               }`}
             >
-              <Monitor className="h-3.5 w-3.5" />
+              <Monitor className="h-3.5 w-3.5 shrink-0" />
               {t('desktopPreview')}
             </button>
             <button
               type="button"
               onClick={() => setPreviewDevice('mobile')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`inline-flex h-8 md:h-7 items-center gap-1.5 rounded-lg px-3 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
                 previewDevice === 'mobile'
                   ? 'bg-segment text-foreground shadow-[var(--segment-shadow)]'
                   : 'text-text-2'
               }`}
             >
-              <Smartphone className="h-3.5 w-3.5" />
+              <Smartphone className="h-3.5 w-3.5 shrink-0" />
               {t('mobilePreview')}
             </button>
           </div>
           <button
             type="button"
             onClick={() => setPreviewing(false)}
-            className="h-8 rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill"
+            className="inline-flex h-9 md:h-8 items-center rounded-lg bg-fill-button px-3 text-xs font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
           >
             {t('exitPreview')}
           </button>
@@ -969,9 +1113,9 @@ export function FormDesigner({
                     setPreviewHistory(stack)
                     setPreviewErrors({})
                   }}
-                  className="inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-fill-button px-4 text-sm font-medium text-foreground fm-hover-fill shrink-0"
+                  className="inline-flex h-10 md:h-8 items-center justify-center gap-1.5 rounded-xl md:rounded-lg bg-fill-button px-4 text-sm md:text-[13px] font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
                 >
-                  <ArrowLeft className="h-4 w-4" />
+                  <ArrowLeft className="h-4 w-4 shrink-0" />
                   {t('pagePrev')}
                 </button>
               ) : null}
@@ -1001,18 +1145,18 @@ export function FormDesigner({
                       ])
                     }
                   }}
-                  className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+                  className="flex-1 inline-flex h-10 md:h-8 items-center justify-center gap-1.5 rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-semibold text-white fm-hover-primary whitespace-nowrap"
                 >
                   {t('pageNext')}
-                  <ArrowRight className="h-4 w-4" />
+                  <ArrowRight className="h-4 w-4 shrink-0" />
                 </button>
               ) : (
                 <button
                   key="preview-step-submit"
                   type="submit"
-                  className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+                  className="flex-1 inline-flex h-10 md:h-8 items-center justify-center gap-1.5 rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-semibold text-white fm-hover-primary whitespace-nowrap"
                 >
-                  <Send className="h-4 w-4" />
+                  <Send className="h-4 w-4 shrink-0" />
                   {t('publicSubmit')}
                 </button>
               )}
@@ -1020,9 +1164,9 @@ export function FormDesigner({
           ) : (
             <button
               type="submit"
-              className="w-full inline-flex h-10 items-center justify-center gap-1.5 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+              className="w-full inline-flex h-10 md:h-8 items-center justify-center gap-1.5 rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-semibold text-white fm-hover-primary whitespace-nowrap"
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-4 w-4 shrink-0" />
               {t('publicSubmit')}
             </button>
           )}
@@ -1049,9 +1193,9 @@ export function FormDesigner({
               setPreviewHistory([first >= 0 ? first : 0])
               setPreviewing(true)
             }}
-            className="inline-flex items-center gap-1 rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-medium text-primary-text"
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary-soft px-2.5 text-xs font-medium text-primary-text whitespace-nowrap shrink-0"
           >
-            <Eye className="h-3.5 w-3.5" />
+            <Eye className="h-3.5 w-3.5 shrink-0" />
             {t('preview')}
           </button>
         </div>
@@ -1215,9 +1359,9 @@ export function FormDesigner({
                             jumpOpen && !field.pageJump?.fieldId ? null : field.id,
                           )
                         }
-                        className="inline-flex items-center gap-1 rounded-lg bg-block px-2.5 py-1 text-xs text-foreground fm-hover-fill"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-block px-2.5 text-xs text-foreground fm-hover-fill whitespace-nowrap shrink-0"
                       >
-                        <GitBranch className="h-3.5 w-3.5 text-primary-text" />
+                        <GitBranch className="h-3.5 w-3.5 text-primary-text shrink-0" />
                         {t('pageJumpTitle')}
                       </button>
                     ) : null}
@@ -1228,7 +1372,7 @@ export function FormDesigner({
                       <div className="text-xs font-medium text-text-2">
                         {t('pageJumpTitle')}
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(112px,0.8fr)_minmax(0,1fr)_minmax(0,1.4fr)] gap-2">
                         <AppSelect
                           value={field.pageJump?.fieldId ?? ''}
                           onValueChange={(fid) => {
@@ -1302,7 +1446,7 @@ export function FormDesigner({
                             ) : (
                               <input
                                 type="text"
-                                className="fm-input h-8 text-xs"
+                                className="fm-input text-xs"
                                 placeholder={t('conditionValuePlaceholder')}
                                 value={field.pageJump.value}
                                 onChange={(e) =>
@@ -1477,7 +1621,7 @@ export function FormDesigner({
                         type="number"
                         min={1}
                         max={field.type === 'image' ? 9 : 10}
-                        className="fm-input h-8 text-xs"
+                        className="fm-input text-xs"
                         value={field.maxFiles ?? (field.type === 'image' ? 5 : 3)}
                         onChange={(e) => {
                           const cap = field.type === 'image' ? 9 : 10
@@ -1497,7 +1641,7 @@ export function FormDesigner({
                         type="number"
                         min={1}
                         max={field.type === 'image' ? 20 : 50}
-                        className="fm-input h-8 text-xs"
+                        className="fm-input text-xs"
                         value={
                           field.maxFileSizeMb ?? (field.type === 'image' ? 10 : 20)
                         }
@@ -1518,7 +1662,7 @@ export function FormDesigner({
                         </label>
                         <input
                           type="text"
-                          className="fm-input h-8 text-xs"
+                          className="fm-input text-xs"
                           placeholder="pdf, docx, xlsx, zip"
                           value={(field.allowedExtensions ?? []).join(', ')}
                           onChange={(e) => {
@@ -1546,7 +1690,7 @@ export function FormDesigner({
                         <div key={optIdx} className="flex items-center gap-1.5 sm:gap-2">
                           <input
                             type="text"
-                            className="fm-input min-w-0 flex-1 h-8 text-xs"
+                            className="fm-input min-w-0 flex-1 text-xs"
                             value={opt}
                             onChange={(e) => {
                               const nextLabel = e.target.value
@@ -1568,7 +1712,7 @@ export function FormDesigner({
                           <input
                             type="number"
                             min={1}
-                            className="fm-input w-24 shrink-0 h-8 text-xs"
+                            className="fm-input w-24 shrink-0 text-xs"
                             placeholder={t('optionQuotaPlaceholder')}
                             title={t('optionQuotaPlaceholder')}
                             value={quotaVal ?? ''}
@@ -1609,7 +1753,7 @@ export function FormDesigner({
                                     : undefined,
                               })
                             }}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg bg-fill text-text-3 fm-hover-fill disabled:opacity-35 shrink-0"
+                            className="flex h-10 w-10 md:h-8 md:w-8 items-center justify-center rounded-lg bg-fill text-text-3 fm-hover-fill disabled:opacity-35 shrink-0"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -1627,9 +1771,9 @@ export function FormDesigner({
                             ],
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg bg-fill-button px-2.5 py-1.5 text-xs font-medium text-foreground fm-hover-fill"
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill-button px-2.5 text-xs font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
                       >
-                        <Plus className="h-3.5 w-3.5" />
+                        <Plus className="h-3.5 w-3.5 shrink-0" />
                         {t('addOption')}
                       </button>
 
@@ -1699,9 +1843,9 @@ export function FormDesigner({
                                 : field.id,
                             )
                           }
-                          className="inline-flex items-center gap-1 rounded-lg bg-fill px-2.5 py-1 text-xs text-text-2 fm-hover-fill"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-fill px-2.5 text-xs text-text-2 fm-hover-fill whitespace-nowrap shrink-0"
                         >
-                          <GitBranch className="h-3.5 w-3.5" />
+                          <GitBranch className="h-3.5 w-3.5 shrink-0" />
                           {t('conditionLogic')}
                         </button>
                       ) : null}
@@ -1714,7 +1858,7 @@ export function FormDesigner({
                     <div className="text-xs font-medium text-text-2">
                       {t('conditionLogic')}
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.4fr)_minmax(112px,0.8fr)_minmax(0,1.2fr)] gap-2">
                       <AppSelect
                         value={field.condition?.fieldId ?? ''}
                         onValueChange={(fid) => {
@@ -1785,7 +1929,7 @@ export function FormDesigner({
                           ) : (
                             <input
                               type="text"
-                              className="fm-input h-8 text-xs"
+                              className="fm-input text-xs"
                               placeholder={t('conditionValuePlaceholder')}
                               value={field.condition.value}
                               onChange={(e) =>

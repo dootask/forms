@@ -476,6 +476,14 @@ test "receipt code format, task title template rendering, and .open-micro-app ca
   assert_true(card.contains("data-app-id=\"community_kuaifan_forms\""))
   assert_true(card.contains("data-app-key=\"detail\""))
   assert_true(card.contains(">查看回复详情</div>"))
+
+  let qa_html = @forms_server.format_qa_html("补充说明", "第一行 <script>\n第二行 & 更多")
+  assert_eq(
+    qa_html,
+    "<p><strong>补充说明：</strong>第一行 &lt;script&gt;</p><p>第二行 &amp; 更多</p>",
+  )
+  let plain_html = @forms_server.plain_text_to_html_paragraphs("line1\n\nline3")
+  assert_eq(plain_html, "<p>line1</p><p><br/></p><p>line3</p>")
 }
 
 ///|

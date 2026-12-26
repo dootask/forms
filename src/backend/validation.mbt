@@ -1104,7 +1104,49 @@ pub fn escape_html(s : String) -> String {
       '<' => buf.write_string("&lt;")
       '>' => buf.write_string("&gt;")
       '"' => buf.write_string("&quot;")
+      '\'' => buf.write_string("&#39;")
       _ => buf.write_char(ch)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+pub fn format_qa_html(title : String, value : String) -> String {
+  let normalized = value.replace_all(old="\r\n", new="\n").replace_all(old="\r", new="\n")
+  if normalized == "" {
+    return "<p><strong>\{escape_html(title)}：</strong>（未填写）</p>"
+  }
+  let lines : Array[String] = []
+  for part in normalized.split("\n") {
+    lines.push(part.to_owned())
+  }
+  if lines.length() <= 1 {
+    return "<p><strong>\{escape_html(title)}：</strong>\{escape_html(normalized)}</p>"
+  }
+  let buf = StringBuilder()
+  buf.write_string("<p><strong>\{escape_html(title)}：</strong>\{escape_html(lines[0])}</p>")
+  for i in 1..<lines.length() {
+    let line = lines[i]
+    if line == "" {
+      buf.write_string("<p><br/></p>")
+    } else {
+      buf.write_string("<p>\{escape_html(line)}</p>")
+    }
+  }
+  buf.to_string()
+}
+
+///|
+pub fn plain_text_to_html_paragraphs(text : String) -> String {
+  let normalized = text.replace_all(old="\r\n", new="\n").replace_all(old="\r", new="\n")
+  let buf = StringBuilder()
+  for part in normalized.split("\n") {
+    let line = part.to_owned()
+    if line == "" {
+      buf.write_string("<p><br/></p>")
+    } else {
+      buf.write_string("<p>\{escape_html(line)}</p>")
     }
   }
   buf.to_string()

@@ -347,8 +347,7 @@ async fn AppState::run_submission_automations(
         continue
       }
       let txt = format_answer_text(f, answers.get(f.id))
-      let display = if txt == "" { "（未填写）" } else { escape_html(txt) }
-      qa_parts.push("<p><strong>\{escape_html(f.title)}：</strong>\{display}</p>")
+      qa_parts.push(format_qa_html(f.title, txt))
     }
     let task_content =
       "<p><strong>来源表单：</strong>\{escape_html(form.title)}</p>" +
@@ -1765,8 +1764,7 @@ pub async fn AppState::handle_request(
           continue
         }
         let txt = format_answer_text(f, resp.answers.get(f.id))
-        let display = if txt == "" { "（未填写）" } else { escape_html(txt) }
-        qa_lines.push("<p><strong>\{escape_html(f.title)}：</strong>\{display}</p>")
+        qa_lines.push(format_qa_html(f.title, txt))
       }
       let default_content =
         "<p>来源表单：\{escape_html(form.title)}</p>" +
@@ -1774,7 +1772,14 @@ pub async fn AppState::handle_request(
         "<p>提交时间：\{escape_html(resp.submitted_at)}</p><hr/>" +
         qa_lines.join("")
       let content = match json_opt_str(body, "content") {
-        Some(s) if s.trim().to_owned() != "" => s.trim().to_owned()
+        Some(s) if s.trim().to_owned() != "" => {
+          let trimmed = s.trim().to_owned()
+          if trimmed.contains("<p") || trimmed.contains("<div") || trimmed.contains("<br") {
+            trimmed
+          } else {
+            plain_text_to_html_paragraphs(trimmed)
+          }
+        }
         _ => default_content
       }
       let owner_ids = match body.get("ownerIds") {

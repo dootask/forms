@@ -376,12 +376,12 @@ export function PublicFormFillPage({ token }: { token: string }) {
                       setTimeout(() => setReceiptCopied(false), 1800)
                     }
                   }}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary-soft px-3 text-xs font-medium text-primary-text"
+                  className="inline-flex h-9 md:h-8 items-center gap-1.5 rounded-lg bg-primary-soft px-3 text-xs font-medium text-primary-text whitespace-nowrap shrink-0"
                 >
                   {receiptCopied ? (
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className="h-3.5 w-3.5 shrink-0" />
                   ) : (
-                    <Copy className="h-3.5 w-3.5" />
+                    <Copy className="h-3.5 w-3.5 shrink-0" />
                   )}
                   {receiptCopied ? t('receiptCopied') : t('copyReceiptCode')}
                 </button>
@@ -397,7 +397,7 @@ export function PublicFormFillPage({ token }: { token: string }) {
                     setSubmittedReceipt(null)
                     setPageHistory([0])
                   }}
-                  className="rounded-xl bg-fill-button px-4 py-2 text-xs font-medium text-foreground fm-hover-fill"
+                  className="inline-flex h-10 md:h-8 items-center justify-center rounded-xl md:rounded-lg bg-fill-button px-4 text-sm md:text-[13px] font-medium text-foreground fm-hover-fill whitespace-nowrap"
                 >
                   {t('publicReset')}
                 </button>
@@ -447,9 +447,9 @@ export function PublicFormFillPage({ token }: { token: string }) {
             <button
               type="submit"
               disabled={unlocking}
-              className="w-full inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"
+              className="w-full inline-flex h-10 md:h-8 items-center justify-center gap-1.5 rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-semibold text-white fm-hover-primary disabled:opacity-50 whitespace-nowrap"
             >
-              <Lock className="h-4 w-4" />
+              <Lock className="h-4 w-4 shrink-0" />
               {unlocking ? t('unlocking') : t('unlockForm')}
             </button>
           </form>
@@ -551,9 +551,9 @@ export function PublicFormFillPage({ token }: { token: string }) {
                   <button
                     type="button"
                     onClick={handlePrevStep}
-                    className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-fill-button px-5 text-sm font-medium text-foreground fm-hover-fill shrink-0"
+                    className="inline-flex h-10 md:h-8 items-center justify-center gap-1.5 rounded-xl md:rounded-lg bg-fill-button px-4 text-sm md:text-[13px] font-medium text-foreground fm-hover-fill whitespace-nowrap shrink-0"
                   >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ArrowLeft className="h-4 w-4 shrink-0" />
                     {t('pagePrev')}
                   </button>
                 ) : null}
@@ -563,19 +563,19 @@ export function PublicFormFillPage({ token }: { token: string }) {
                     key="step-next"
                     type="button"
                     onClick={handleNextStep}
-                    className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary"
+                    className="flex-1 inline-flex h-10 md:h-8 items-center justify-center gap-2 rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-semibold text-white fm-hover-primary whitespace-nowrap"
                   >
                     {t('pageNext')}
-                    <ArrowRight className="h-4 w-4" />
+                    <ArrowRight className="h-4 w-4 shrink-0" />
                   </button>
                 ) : (
                   <button
                     key="step-submit"
                     type="submit"
                     disabled={submitting}
-                    className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"
+                    className="flex-1 inline-flex h-10 md:h-8 items-center justify-center gap-2 rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-semibold text-white fm-hover-primary disabled:opacity-50 whitespace-nowrap"
                   >
-                    <Send className="h-4 w-4" />
+                    <Send className="h-4 w-4 shrink-0" />
                     {submitting ? t('publicSubmitting') : t('publicSubmit')}
                   </button>
                 )}
@@ -584,9 +584,9 @@ export function PublicFormFillPage({ token }: { token: string }) {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full inline-flex h-11 items-center justify-center gap-2 rounded-2xl bg-brand text-sm font-semibold text-white fm-hover-primary disabled:opacity-50"
+                className="w-full inline-flex h-10 md:h-8 items-center justify-center gap-2 rounded-xl md:rounded-lg bg-brand px-4 text-sm md:text-[13px] font-semibold text-white fm-hover-primary disabled:opacity-50 whitespace-nowrap"
               >
-                <Send className="h-4 w-4" />
+                <Send className="h-4 w-4 shrink-0" />
                 {submitting ? t('publicSubmitting') : t('publicSubmit')}
               </button>
             )}

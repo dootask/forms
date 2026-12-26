@@ -131,7 +131,7 @@ export function TemplatesModal({
                     <button
                       type="button"
                       onClick={() => onSelect(tpl)}
-                      className="rounded-xl bg-brand px-3.5 py-1.5 text-xs font-medium text-white fm-hover-primary"
+                      className="inline-flex h-9 md:h-8 items-center justify-center rounded-xl md:rounded-lg bg-brand px-3.5 text-xs font-medium text-white fm-hover-primary whitespace-nowrap shrink-0"
                     >
                       {t('useTemplate')}
                     </button>
