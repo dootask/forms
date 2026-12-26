@@ -11,7 +11,7 @@ import {
 }
 
 // Values
-pub const APP_VERSION : String = "0.4.0"
+pub const APP_VERSION : String = "0.4.1"
 
 pub const DEFAULT_BOT_NAME : String = "表单与问卷"
 
@@ -42,6 +42,8 @@ pub fn find_next_non_empty_page_index(Array[FormPage], Int32, Map[String, @json.
 pub fn format_answer_text(FormField, @json.Json?, sep? : String) -> String
 
 pub fn format_option_display(String) -> String
+
+pub fn format_qa_html(String, String) -> String
 
 pub fn generate_receipt_code(String, now_ms? : Int64) -> String
 
@@ -96,6 +98,8 @@ pub fn parse_form_fields_str(String) -> Array[FormField]
 pub fn parse_page_jump(@json.Json?) -> PageJumpRule?
 
 pub fn parse_settings_str(String) -> FormSettings
+
+pub fn plain_text_to_html_paragraphs(String) -> String
 
 pub fn render_task_title_template(String, String, String, String, Map[String, @json.Json], Array[FormField]) -> String
 

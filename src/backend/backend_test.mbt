@@ -495,7 +495,7 @@ async test "HTTP security boundary: 401 without Bearer token, health, static SPA
     let h_obj = parse_obj(h_body.text())
     assert_eq(h_obj.get("status"), Some(Json::string("ok")))
     assert_eq(h_obj.get("engine"), Some(Json::string("moonbit-native")))
-    assert_eq(h_obj.get("version"), Some(Json::string("0.4.0")))
+    assert_eq(h_obj.get("version"), Some(Json::string("0.4.1")))
 
     // 2. All internal /api/* endpoints MUST return 401 without Bearer token
     let protected_gets = [

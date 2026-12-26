@@ -32,9 +32,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          vendor: ['react', 'react-dom', 'radix-ui', 'lucide-react', 'sonner'],
-          xlsx: ['xlsx'],
-          qrcode: ['qrcode'],
+          vendor: ['react', 'react-dom', 'react-dom/client'],
         },
       },
     },

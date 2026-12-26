@@ -129,6 +129,8 @@ export function DooTaskProvider({
       }
 
       try {
+        // Pre-warm app token concurrently with host metadata & layout IPC calls
+        void getAppTokenSafe()
         const [user, theme, language, offLayout] = await Promise.all([
           tools.getUserInfo().catch(() => null),
           tools.getTheme().catch(() => initialTheme),
@@ -198,14 +200,22 @@ export function useDooTask(): DooTaskContextValue {
   return useContext(DooTaskContext)
 }
 
+let inFlightTokenPromise: Promise<string | null> | null = null
+
 export async function getAppTokenSafe(): Promise<string | null> {
-  const tools = await getHostedTools()
-  if (!tools) return null
-  try {
-    return await tools.getAppToken()
-  } catch {
-    return null
-  }
+  if (inFlightTokenPromise) return inFlightTokenPromise
+  inFlightTokenPromise = (async () => {
+    const tools = await getHostedTools()
+    if (!tools) return null
+    try {
+      return await tools.getAppToken()
+    } catch {
+      return null
+    }
+  })().finally(() => {
+    inFlightTokenPromise = null
+  })
+  return inFlightTokenPromise
 }
 
 export async function showToast(

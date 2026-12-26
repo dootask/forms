@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx'
 import type { FormDTO, FormField, FormResponseDTO, UploadedFileRef } from '@/lib/types'
 import { formatOptionDisplay } from '@/lib/validation'
 
@@ -68,10 +67,11 @@ function formatXlsxCell(field: FormField, value: unknown): string | number {
  * - 自动过滤 section / page_break 布局项
  * - 自动按中英文显示宽度计算每列 !cols 列宽
  */
-export function buildFormResponsesXlsxBase64(
+export async function buildFormResponsesXlsxBase64(
   form: FormDTO,
   responses: Array<FormResponseDTO>,
-): { filename: string; contentBase64: string } {
+): Promise<{ filename: string; contentBase64: string }> {
+  const XLSX = await import('xlsx')
   const answerFields = form.fields.filter(
     (f) => f.type !== 'section' && f.type !== 'page_break',
   )

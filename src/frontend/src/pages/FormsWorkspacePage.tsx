@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import {
   Archive,
   ArchiveRestore,
@@ -23,13 +23,9 @@ import {
   Shield,
   Trash2,
 } from 'lucide-react'
-import { FormDesigner } from '@/components/FormDesigner'
-import { FormResponsesView } from '@/components/FormResponsesView'
-import { ShareModal } from '@/components/ShareModal'
-import { TemplatesModal } from '@/components/TemplatesModal'
 import { formsApi } from '@/lib/api'
 import { useBackLayer } from '@/lib/back-intercept'
-import { confirmAction, showToast, useDooTask } from '@/lib/dootask'
+import { confirmAction, getAppTokenSafe, showToast, useDooTask } from '@/lib/dootask'
 import { useLocale } from '@/lib/i18n'
 import type {
   FormDTO,
@@ -38,6 +34,23 @@ import type {
   FormStatus,
   FormTemplate,
 } from '@/lib/types'
+
+const FormDesigner = lazy(() =>
+  import('@/components/FormDesigner').then((m) => ({ default: m.FormDesigner })),
+)
+const FormResponsesView = lazy(() =>
+  import('@/components/FormResponsesView').then((m) => ({
+    default: m.FormResponsesView,
+  })),
+)
+const ShareModal = lazy(() =>
+  import('@/components/ShareModal').then((m) => ({ default: m.ShareModal })),
+)
+const TemplatesModal = lazy(() =>
+  import('@/components/TemplatesModal').then((m) => ({
+    default: m.TemplatesModal,
+  })),
+)
 
 type WorkspaceTab = 'design' | 'settings' | 'responses' | 'analytics'
 
@@ -49,7 +62,7 @@ const STATUS_BADGE: Record<FormStatus, { cls: string; labelKey: string }> = {
 }
 
 export function FormsWorkspacePage() {
-  const { status: hostStatus, hostUser } = useDooTask()
+  const { hostUser } = useDooTask()
   const { locale, t } = useLocale()
 
   const [currentUserId, setCurrentUserId] = useState<number | null>(null)
@@ -61,12 +74,15 @@ export function FormsWorkspacePage() {
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [keyword, setKeyword] = useState('')
   const [showTemplates, setShowTemplates] = useState(false)
+  const [templatesEverOpened, setTemplatesEverOpened] = useState(false)
+  const [shareEverOpened, setShareEverOpened] = useState(false)
 
   // 当前编辑/查看的表单
   const [activeForm, setActiveForm] = useState<FormDTO | null>(null)
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('design')
   const [deepLinkResponseId, setDeepLinkResponseId] = useState<string | null>(null)
   const deepLinkHandledRef = useRef(false)
+  const meLoadedRef = useRef(false)
   const templatesLoadedRef = useRef(false)
   const [draftTitle, setDraftTitle] = useState('')
   const [draftDesc, setDraftDesc] = useState('')
@@ -75,6 +91,39 @@ export function FormsWorkspacePage() {
   const [saving, setSaving] = useState(false)
   const [titleTipOpen, setTitleTipOpen] = useState(false)
   const [shareTarget, setShareTarget] = useState<FormDTO | null>(null)
+
+  const openShareModal = useCallback((form: FormDTO) => {
+    setShareEverOpened(true)
+    setShareTarget(form)
+  }, [])
+
+  const ensureTemplatesLoaded = useCallback(() => {
+    if (templatesLoadedRef.current) return
+    templatesLoadedRef.current = true
+    formsApi
+      .listTemplates()
+      .then((res) => setTemplates(res.items))
+      .catch(() => {
+        templatesLoadedRef.current = false
+      })
+  }, [])
+
+  const openTemplatesModal = useCallback(() => {
+    setTemplatesEverOpened(true)
+    setShowTemplates(true)
+    ensureTemplatesLoaded()
+  }, [ensureTemplatesLoaded])
+
+  const toggleTemplatesModal = useCallback(() => {
+    setShowTemplates((v) => {
+      const next = !v
+      if (next) {
+        setTemplatesEverOpened(true)
+        ensureTemplatesLoaded()
+      }
+      return next
+    })
+  }, [ensureTemplatesLoaded])
 
   useBackLayer(titleTipOpen, () => setTitleTipOpen(false))
   useBackLayer(
@@ -89,22 +138,20 @@ export function FormsWorkspacePage() {
   const loadForms = useCallback(async () => {
     setLoading(true)
     try {
-      const [meRes, listRes, tplRes] = await Promise.all([
-        formsApi.getMe().catch(() => null),
-        formsApi.listForms({ status: statusFilter, keyword }),
-        !templatesLoadedRef.current
-          ? formsApi.listTemplates()
+      // 拿到 getAppToken() 后立即并行发起 /api/me 与核心表单列表，消除与宿主元数据的串行瀑布
+      await getAppTokenSafe()
+      const [meRes, listRes] = await Promise.all([
+        !meLoadedRef.current
+          ? formsApi.getMe().catch(() => null)
           : Promise.resolve(null),
+        formsApi.listForms({ status: statusFilter, keyword }),
       ])
       if (meRes) {
+        meLoadedRef.current = true
         setCurrentUserId(meRes.user.userid)
         setBotReady(Boolean(meRes.botReady))
       }
       setForms(listRes.items)
-      if (tplRes) {
-        templatesLoadedRef.current = true
-        setTemplates(tplRes.items)
-      }
       setHasLoadedOnce(true)
     } catch (err) {
       await showToast('error', err instanceof Error ? err.message : '加载表单失败')
@@ -140,9 +187,8 @@ export function FormsWorkspacePage() {
   }
 
   useEffect(() => {
-    if (hostStatus === 'loading') return
     void loadForms()
-  }, [hostStatus, loadForms])
+  }, [loadForms])
 
   const openFormWorkspace = useCallback(
     (form: FormDTO, tab: WorkspaceTab = 'design') => {
@@ -158,7 +204,7 @@ export function FormsWorkspacePage() {
 
   // 处理来自机器人消息卡片的深链参数（?formId=...&responseId=...&tab=...）
   useEffect(() => {
-    if (hostStatus === 'loading' || deepLinkHandledRef.current) return
+    if (!hasLoadedOnce || deepLinkHandledRef.current) return
     if (typeof window === 'undefined') return
     const params = new URLSearchParams(window.location.search)
     const targetFormId = params.get('formId')?.trim()
@@ -199,7 +245,7 @@ export function FormsWorkspacePage() {
         if (targetResponseId) setDeepLinkResponseId(targetResponseId)
       })
       .catch(() => {})
-  }, [hostStatus, forms, openFormWorkspace])
+  }, [hasLoadedOnce, forms, openFormWorkspace])
 
   const handleCreateBlank = async () => {
     try {
@@ -411,7 +457,7 @@ export function FormsWorkspacePage() {
 
             <button
               type="button"
-              onClick={() => setShareTarget(activeForm)}
+              onClick={() => openShareModal(activeForm)}
               className="inline-flex h-[var(--capsule-height,30px)] md:h-8 w-[var(--capsule-height,30px)] sm:w-auto items-center justify-center gap-1.5 rounded-full bg-fill-button sm:px-3 text-xs font-medium text-foreground fm-hover-fill shrink-0"
               title={t('actionShare')}
               aria-label={t('actionShare')}
@@ -499,36 +545,49 @@ export function FormsWorkspacePage() {
         </div>
 
         <main className="flex-1 w-full px-4 pt-0 md:px-6 md:pt-4 fm-safe-bottom">
-          {activeTab === 'design' || activeTab === 'settings' ? (
-            <FormDesigner
-              formId={activeForm.id}
-              botReady={botReady}
-              onBotReadyChange={setBotReady}
-              title={draftTitle}
-              description={draftDesc}
-              fields={draftFields}
-              settings={draftSettings}
-              mode={activeTab}
-              onTitleChange={setDraftTitle}
-              onDescriptionChange={setDraftDesc}
-              onFieldsChange={setDraftFields}
-              onSettingsChange={setDraftSettings}
-            />
-          ) : (
-            <FormResponsesView
-              form={activeForm}
-              mode={activeTab}
-              initialResponseId={deepLinkResponseId}
-              onConsumeInitialResponse={() => setDeepLinkResponseId(null)}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="space-y-3.5">
+                <div className="h-28 rounded-2xl bg-block animate-pulse" />
+                <div className="h-56 rounded-2xl bg-block animate-pulse" />
+              </div>
+            }
+          >
+            {activeTab === 'design' || activeTab === 'settings' ? (
+              <FormDesigner
+                formId={activeForm.id}
+                botReady={botReady}
+                onBotReadyChange={setBotReady}
+                title={draftTitle}
+                description={draftDesc}
+                fields={draftFields}
+                settings={draftSettings}
+                mode={activeTab}
+                onTitleChange={setDraftTitle}
+                onDescriptionChange={setDraftDesc}
+                onFieldsChange={setDraftFields}
+                onSettingsChange={setDraftSettings}
+              />
+            ) : (
+              <FormResponsesView
+                form={activeForm}
+                mode={activeTab}
+                initialResponseId={deepLinkResponseId}
+                onConsumeInitialResponse={() => setDeepLinkResponseId(null)}
+              />
+            )}
+          </Suspense>
         </main>
 
-        <ShareModal
-          form={shareTarget}
-          onClose={() => setShareTarget(null)}
-          onPublish={async (f) => handleStatusChange(f, 'published')}
-        />
+        {shareEverOpened ? (
+          <Suspense fallback={null}>
+            <ShareModal
+              form={shareTarget}
+              onClose={() => setShareTarget(null)}
+              onPublish={async (f) => handleStatusChange(f, 'published')}
+            />
+          </Suspense>
+        ) : null}
       </div>
     )
   }
@@ -557,7 +616,7 @@ export function FormsWorkspacePage() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setShowTemplates((v) => !v)}
+            onClick={toggleTemplatesModal}
             className="h-[var(--capsule-height,30px)] md:h-8 px-2.5 sm:px-3 rounded-full bg-fill-button text-[13px] font-medium text-foreground inline-flex items-center justify-center gap-1.5 shrink-0 fm-hover-fill whitespace-nowrap"
           >
             <LayoutTemplate className="h-3.5 w-3.5 text-primary-text shrink-0" />
@@ -628,7 +687,7 @@ export function FormsWorkspacePage() {
             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setShowTemplates(true)}
+                onClick={openTemplatesModal}
                 className="inline-flex h-10 md:h-8 items-center justify-center rounded-xl md:rounded-lg bg-fill-button px-4 text-sm md:text-[13px] font-medium text-foreground whitespace-nowrap shrink-0 fm-hover-fill"
               >
                 {t('fromTemplate')}
@@ -718,7 +777,7 @@ export function FormsWorkspacePage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setShareTarget(form)}
+                        onClick={() => openShareModal(form)}
                         className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary-soft px-2.5 text-xs font-medium text-primary-text whitespace-nowrap shrink-0"
                       >
                         <Share2 className="h-3.5 w-3.5 shrink-0" />
@@ -808,18 +867,26 @@ export function FormsWorkspacePage() {
         )}
       </main>
 
-      <TemplatesModal
-        open={showTemplates}
-        templates={templates}
-        onClose={() => setShowTemplates(false)}
-        onSelect={(tpl) => void handleCreateFromTemplate(tpl)}
-      />
+      {templatesEverOpened ? (
+        <Suspense fallback={null}>
+          <TemplatesModal
+            open={showTemplates}
+            templates={templates}
+            onClose={() => setShowTemplates(false)}
+            onSelect={(tpl) => void handleCreateFromTemplate(tpl)}
+          />
+        </Suspense>
+      ) : null}
 
-      <ShareModal
-        form={shareTarget}
-        onClose={() => setShareTarget(null)}
-        onPublish={async (f) => handleStatusChange(f, 'published')}
-      />
+      {shareEverOpened ? (
+        <Suspense fallback={null}>
+          <ShareModal
+            form={shareTarget}
+            onClose={() => setShareTarget(null)}
+            onPublish={async (f) => handleStatusChange(f, 'published')}
+          />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

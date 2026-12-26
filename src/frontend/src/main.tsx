@@ -1,11 +1,16 @@
-import { StrictMode } from 'react'
+import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Toaster } from 'sonner'
 import { DooTaskProvider, useDooTask } from '@/lib/dootask'
 import { LocaleProvider } from '@/lib/i18n'
 import { FormsWorkspacePage } from '@/pages/FormsWorkspacePage'
-import { PublicFormFillPage } from '@/pages/PublicFormFillPage'
 import '@/styles.css'
+
+const PublicFormFillPage = lazy(() =>
+  import('@/pages/PublicFormFillPage').then((m) => ({
+    default: m.PublicFormFillPage,
+  })),
+)
 
 type ResolvedRoute =
   | { kind: 'workbench' }
@@ -38,6 +43,21 @@ function AppToaster() {
   )
 }
 
+function PublicFormFallback() {
+  const isEmbed =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('embed') === '1'
+  if (isEmbed) return null
+  return (
+    <div className="min-h-dvh flex flex-col bg-transparent px-4 py-8">
+      <div className="mx-auto w-full max-w-2xl space-y-4">
+        <div className="h-32 rounded-2xl bg-block animate-pulse" />
+        <div className="h-44 rounded-2xl bg-block animate-pulse" />
+      </div>
+    </div>
+  )
+}
+
 function RootApp() {
   const route = resolveRoute(window.location.pathname)
   const isPublicPage = route.kind === 'public-form'
@@ -46,7 +66,9 @@ function RootApp() {
     <LocaleProvider>
       <DooTaskProvider skipHost={isPublicPage}>
         {route.kind === 'public-form' ? (
-          <PublicFormFillPage token={route.token} />
+          <Suspense fallback={<PublicFormFallback />}>
+            <PublicFormFillPage token={route.token} />
+          </Suspense>
         ) : (
           <FormsWorkspacePage />
         )}

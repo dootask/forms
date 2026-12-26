@@ -26,7 +26,6 @@ import {
   previewDooTaskImages,
   showToast,
 } from '@/lib/dootask'
-import { buildFormResponsesXlsxBase64 } from '@/lib/export'
 import { holdDrawerCapsule } from '@/lib/host-layout'
 import { useLocale } from '@/lib/i18n'
 import type {
@@ -316,8 +315,11 @@ export function FormResponsesView({
     setExportingFormat(format)
     try {
       if (format === 'xlsx') {
-        const allResponses = await fetchAllResponsesForExport()
-        const { filename, contentBase64 } = buildFormResponsesXlsxBase64(
+        const [allResponses, { buildFormResponsesXlsxBase64 }] = await Promise.all([
+          fetchAllResponsesForExport(),
+          import('@/lib/export'),
+        ])
+        const { filename, contentBase64 } = await buildFormResponsesXlsxBase64(
           form,
           allResponses,
         )

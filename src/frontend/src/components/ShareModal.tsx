@@ -10,7 +10,6 @@ import {
   Shield,
   X,
 } from 'lucide-react'
-import QRCode from 'qrcode'
 import { useBackLayer } from '@/lib/back-intercept'
 import { copyToClipboard, showToast } from '@/lib/dootask'
 import { type EmbedTheme, buildEmbedIframeCode } from '@/lib/embed'
@@ -64,16 +63,20 @@ export function ShareModal({ form, onClose, onPublish }: ShareModalProps) {
   }, [activeForm, origin, hideHeader, embedTheme])
 
   useEffect(() => {
-    if (!shareUrl) return
+    if (!open || !shareUrl) return
     let cancelled = false
-    QRCode.toDataURL(shareUrl, {
-      width: 220,
-      margin: 2,
-      color: {
-        dark: '#1f2329',
-        light: '#ffffff',
-      },
-    })
+    import('qrcode')
+      .then((mod) => {
+        const QRCode = mod.default ?? mod
+        return QRCode.toDataURL(shareUrl, {
+          width: 220,
+          margin: 2,
+          color: {
+            dark: '#1f2329',
+            light: '#ffffff',
+          },
+        })
+      })
       .then((url) => {
         if (!cancelled) {
           frozenQrRef.current = url
@@ -86,7 +89,7 @@ export function ShareModal({ form, onClose, onPublish }: ShareModalProps) {
     return () => {
       cancelled = true
     }
-  }, [shareUrl])
+  }, [open, shareUrl])
 
   const displayQrUrl = qrDataUrl || frozenQrRef.current
 
