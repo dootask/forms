@@ -349,7 +349,7 @@ export function FormsWorkspacePage() {
               setTitleTipOpen(false)
               setActiveForm(null)
             }}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-fill text-text-2 fm-hover-fill shrink-0"
+            className="flex h-[var(--capsule-height,30px)] w-[var(--capsule-height,30px)] md:h-8 md:w-8 items-center justify-center rounded-full bg-fill text-text-2 fm-hover-fill shrink-0"
             title={t('backToList')}
           >
             <ArrowLeft className="h-4 w-4" />
@@ -466,8 +466,8 @@ export function FormsWorkspacePage() {
           </div>
         </header>
 
-        {/* 二级 Tab：header.bottom -> firstContentBlock.top = 16px */}
-        <div className="px-2.5 sm:px-4 md:px-6 pt-4 pb-1.5 bg-transparent">
+        {/* 二级 Tab：移动端顶栏内容底边→页签 12px、页签→正文 12px；桌面端 header.bottom→页签 16px、页签→正文 16px */}
+        <div className="shrink-0 bg-transparent px-4 pt-0 pb-3 md:px-6 md:pt-4 md:pb-0">
           <div className="grid grid-cols-4 sm:flex sm:items-center gap-1">
             {(
               [
@@ -498,7 +498,7 @@ export function FormsWorkspacePage() {
           </div>
         </div>
 
-        <main className="flex-1 p-4 md:p-6 max-w-6xl w-full mx-auto fm-safe-bottom">
+        <main className="flex-1 w-full px-4 pt-0 md:px-6 md:pt-4 fm-safe-bottom">
           {activeTab === 'design' || activeTab === 'settings' ? (
             <FormDesigner
               formId={activeForm.id}
@@ -576,8 +576,8 @@ export function FormsWorkspacePage() {
         </div>
       </header>
 
-      {/* header.bottom -> firstContentBlock.top = 16px */}
-      <main className="flex-1 px-4 md:px-6 pt-4 max-w-6xl w-full mx-auto space-y-4 fm-safe-bottom">
+      {/* 移动端：顶栏 pb 12px + main pt-0 = 12px；桌面端：header.bottom -> 首元素 = 16px 且左缘 24px 对齐 */}
+      <main className="flex-1 w-full px-4 pt-0 md:px-6 md:pt-4 space-y-4 fm-safe-bottom">
         {/* 搜索与状态筛选 */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
           <div className="relative w-full md:w-64 md:order-2 shrink-0">
