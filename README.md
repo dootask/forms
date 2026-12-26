@@ -1,11 +1,38 @@
-# Forms
+# Forms & Surveys
 
-Visual form and survey system built for DooTask (v0.3.0).
+Build team forms, surveys, and registration sheets effortlessly with public QR sharing, real-time analytics, and DooTask task handoff.
 
-## Highlights
+<!-- github-only-start -->
+![Forms & Surveys Preview](docs/preview.png)
+<!-- github-only-end -->
 
-- **Templates & Workbench**: Filter forms by status and keyword, create from scratch or start from a modal of 4 built-in templates (Team Event Registration, Customer Satisfaction Survey, Feature & Bug Intake, Anonymous Suggestion Box), duplicate, publish, pause, archive, or restore with native confirmation dialogs.
-- **18 Field Types, Multi-Page Stepping & Visual Designer**: Short text, long text, single choice & multiple choice (with "Other (please specify)" and **per-option quotas**), dropdown (with quotas), number, star rating (1–5 / 1–10), date, date & time, email, phone, website URL, image upload, file attachment, handwritten signature, consent checkbox, display-only section headers, and **page breaks (`page_break`)** with conditional **page jump rules**, empty-page skipping, per-page validation, and history-stack back navigation — plus conditional visibility logic and desktop/mobile live preview.
-- **Flexible Distribution & Receipt Codes**: Internal (named or anonymous), public no-login share links (`/apps/forms/f/<shareToken>`), and pre-gated password protection, with quotas, deadlines, one-response-per-user/browser limits, client-side QR codes, and unique **submission receipt codes** (`FM-YYYYMMDD-XXXX`).
-- **Submission Automation & Instant Notifications**: One-click subscription toggle with automatic「Forms」bot Markdown notifications (`.open-micro-app` deep-link button to open exact response detail), menu unread badge, **auto-push to DooTask group chats**, and **auto-create DooTask project tasks** with variable templates (`{{field:...}}`).
-- **Responses, Excel/CSV Export & Analytics**: Searchable table/cards, detail drawer with image preview, 60s signed attachment download, native `addTask` pre-fill modal, **native Excel (`.xlsx`) & CSV export** via 60s signed links, 7/14-day trend charts, per-question analytics, OpenAPI (`doo app call`), and AI Assistant knowledge base.
+## Key Features
+
+- **Visual Form Builder**: Start from built-in templates with choices, dates, file uploads, ratings, and more.
+- **Conditional Logic**: Dynamically show or hide follow-up questions based on previous answers.
+- **Public Links & QR Codes**: Collect external responses via link or QR code with deadline and quota limits.
+- **Live Charts & Export**: View instant response charts and export full records to Excel.
+- **One-Click Task Conversion**: Turn any form submission directly into an actionable DooTask task.
+
+## Ideal For
+
+- HR & Admin: event registration, employee surveys, and onboarding intake
+- Product & Support: feature requests, customer feedback, and issue intake
+- Marketing: event check-in, partner applications, and post-event follow-ups
+
+## Quick Start
+
+1. Click New Form to start from scratch or pick a ready-made template.
+2. Enable sharing to copy the link or download a QR code for respondents.
+3. Review live charts and submissions, and convert key items into DooTask tasks.
+
+<!-- github-only-start -->
+---
+
+## About DooTask
+
+This plugin is built for **[DooTask](https://github.com/kuaifan/dootask)**, an open-source project collaboration and team messaging platform. Install it with one click from the DooTask App Store.
+
+- Main Repository: [https://github.com/kuaifan/dootask](https://github.com/kuaifan/dootask)
+- Website: [https://www.dootask.com](https://www.dootask.com)
+<!-- github-only-end -->

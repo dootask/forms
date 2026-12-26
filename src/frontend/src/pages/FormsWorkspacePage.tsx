@@ -605,7 +605,7 @@ export function FormsWorkspacePage() {
     <div className="min-h-dvh flex flex-col bg-transparent overflow-x-clip">
       <header className="fm-app-header bg-transparent">
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="h-7 w-7 rounded-lg bg-brand text-white inline-flex items-center justify-center shrink-0">
+          <div className="h-7 w-7 rounded-lg text-white inline-flex items-center justify-center shrink-0 shadow-xs" style={{ backgroundColor: '#36B5C8' }}>
             <ClipboardList className="h-4 w-4" />
           </div>
           <h1 className="text-[15px] font-semibold tracking-tight text-foreground truncate">
