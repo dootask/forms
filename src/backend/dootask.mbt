@@ -676,7 +676,6 @@ fn build_submission_markdown(
   lines.push("- **提交时间**：\{format_local_time_str(submitted_at)}")
   lines.push("- **累计回复**：第 \{total_responses} 份")
   if summary_text.trim().to_owned() != "" {
-    lines.push("")
     lines.push(summary_text.trim().to_owned())
   }
   let q : Map[String, String] = Map([])

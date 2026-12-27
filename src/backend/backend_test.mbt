@@ -678,6 +678,7 @@ async test "HTTP forms CRUD, public desensitization, password gate, transactiona
     assert_eq(sub1.get("linkedTaskId"), Some(Json::number(88001.0)))
     assert_eq(sent_groups.length(), 1)
     assert_true(sent_groups[0].1.contains("open-micro-app"))
+    assert_false(sent_groups[0].1.contains("\n\n- "))
     assert_eq(sent_notifies.length(), 1)
 
     // Receipt lookup endpoint works without login
