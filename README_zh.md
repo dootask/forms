@@ -3,7 +3,10 @@
 零门槛搭建团队表单、调研问卷与报名表，支持内外部免登录填写，数据实时汇总并直接联动 DooTask 任务流转。
 
 <!-- github-only-start -->
-![表单与问卷界面预览](docs/preview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/preview_dark.png">
+  <img alt="表单与问卷界面预览" src="docs/preview.png">
+</picture>
 <!-- github-only-end -->
 
 ## 核心功能

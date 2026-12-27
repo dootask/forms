@@ -3,7 +3,10 @@
 Build team forms, surveys, and registration sheets effortlessly with public QR sharing, real-time analytics, and DooTask task handoff.
 
 <!-- github-only-start -->
-![Forms & Surveys Preview](docs/preview.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/preview_dark.png">
+  <img alt="Forms & Surveys Preview" src="docs/preview.png">
+</picture>
 <!-- github-only-end -->
 
 ## Key Features
