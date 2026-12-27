@@ -2,8 +2,8 @@ name:
   en: Forms
   zh: 表单与问卷
 description:
-  en: Visual form and survey builder with logic branching, QR sharing, live charts, and one-click task conversion.
-  zh: 可视化表单与问卷工具，支持条件跳转、扫码填写、实时统计与一键转任务。
+  en: Build branching forms fast, share via QR, watch live stats, and turn replies into DooTask tasks.
+  zh: 拖一拖搭好表单问卷，按选项跳题，扫码填完实时看统计，还能一键转任务。
 author: kuaifan
 website: https://www.dootask.com/
 github: https://github.com/dootask/forms

@@ -1,6 +1,6 @@
 # Forms & Surveys
 
-Build team forms, surveys, and registration sheets effortlessly with public QR sharing, real-time analytics, and DooTask task handoff.
+Put together a signup sheet, customer survey, or anonymous suggestion box in minutes—share a QR code with teammates or guests, watch responses roll in live, and turn follow-ups straight into DooTask tasks.
 
 <!-- github-only-start -->
 <picture>
@@ -11,23 +11,23 @@ Build team forms, surveys, and registration sheets effortlessly with public QR s
 
 ## Key Features
 
-- **Visual Form Builder**: Start from built-in templates with choices, dates, file uploads, ratings, and more.
-- **Conditional Logic**: Dynamically show or hide follow-up questions based on previous answers.
-- **Public Links & QR Codes**: Collect external responses via link or QR code with deadline and quota limits.
-- **Live Charts & Export**: View instant response charts and export full records to Excel.
-- **One-Click Task Conversion**: Turn any form submission directly into an actionable DooTask task.
+- **Drag-and-Drop Builder with Starter Templates**: Kick off from four ready templates (event signup, customer survey, issue intake, anonymous box) and 17 question types—including choices with "Other", star ratings, image/file uploads, handwritten signatures, and consent checkboxes—with live desktop and mobile previews.
+- **Conditional Branching & Multi-Page Jumps**: Show or hide questions based on earlier answers, split long forms into paged steps, and skip ahead by choice. Pages where every question is hidden are skipped automatically.
+- **Option Quotas & Receipt Codes**: Cap seats per option on choice or dropdown questions with live remaining counts, auto-disabled full slots, and strict concurrency protection against overbooking. Every submission issues a unique receipt code for check-in or lookup.
+- **Flexible Access & QR Sharing**: Restrict to internal members (named or anonymous), open a login-free public link, or lock behind a password—with instant QR codes, total response caps, deadlines, and one-entry-per-person limits.
+- **Live Charts, Group Alerts & Task Creation**: Inspect response trends and per-question breakdowns, export to Excel or CSV, push new entries straight into a DooTask group chat, convert any reply into a DooTask task in one click, or auto-create tasks on submission.
 
 ## Ideal For
 
-- HR & Admin: event registration, employee surveys, and onboarding intake
-- Product & Support: feature requests, customer feedback, and issue intake
-- Marketing: event check-in, partner applications, and post-event follow-ups
+- HR & Admin: capped event signups, anonymous pulse checks, and onboarding packets with signatures
+- Product & Support: feature requests, bug intake, and customer feedback handed off to delivery teams
+- Marketing & Ops: booth QR check-ins, partner applications, and post-event follow-ups
 
 ## Quick Start
 
-1. Click New Form to start from scratch or pick a ready-made template.
-2. Enable sharing to copy the link or download a QR code for respondents.
-3. Review live charts and submissions, and convert key items into DooTask tasks.
+1. Open **Forms** from the DooTask Apps menu, start a blank form or pick a template in **Designer**, and add questions, branching rules, or option quotas.
+2. Switch to **Distribution** to set access mode, deadlines, or automatic group/task rules, publish the form, and copy the link or download its QR code.
+3. Follow incoming numbers in **Analytics** and **Responses**, export spreadsheets, and convert action items into DooTask tasks from the response drawer.
 
 <!-- github-only-start -->
 ---
