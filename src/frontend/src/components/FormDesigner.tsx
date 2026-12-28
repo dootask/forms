@@ -349,7 +349,7 @@ export function FormDesigner({
         max: 10,
       })
       if (!picked) {
-        await showToast('info', '请在 DooTask 内使用选人器选择通知成员')
+        await showToast('info', '请在工作台内使用选人器选择通知成员')
         return
       }
       setResolvedUsers((prev) => {
@@ -370,7 +370,7 @@ export function FormDesigner({
         max: 5,
       })
       if (!picked) {
-        await showToast('info', '请在 DooTask 内使用选人器选择默认负责人')
+        await showToast('info', '请在工作台内使用选人器选择默认负责人')
         return
       }
       setResolvedUsers((prev) => {

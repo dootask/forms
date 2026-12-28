@@ -88,6 +88,7 @@ export function PublicFormFillPage({ token }: { token: string }) {
       const next = Math.ceil(el.getBoundingClientRect().height)
       if (next > 0 && next !== lastHeight) {
         lastHeight = next
+        window.parent.postMessage({ type: 'forms:resize', height: next }, '*')
         window.parent.postMessage({ type: 'dootask:forms:resize', height: next }, '*')
       }
     }
@@ -287,13 +288,17 @@ export function PublicFormFillPage({ token }: { token: string }) {
         typeof window !== 'undefined' &&
         window.parent !== window
       ) {
+        const submittedPayload = {
+          formId: form.id,
+          responseId: res.response?.id ?? null,
+          receiptCode: res.receiptCode ?? res.response?.receiptCode ?? null,
+        }
         window.parent.postMessage(
-          {
-            type: 'dootask:forms:submitted',
-            formId: form.id,
-            responseId: res.response?.id ?? null,
-            receiptCode: res.receiptCode ?? res.response?.receiptCode ?? null,
-          },
+          { type: 'forms:submitted', ...submittedPayload },
+          '*',
+        )
+        window.parent.postMessage(
+          { type: 'dootask:forms:submitted', ...submittedPayload },
           '*',
         )
       }

@@ -589,7 +589,7 @@ pub async fn AppState::create_dootask_task(
       if self.config.dev_bypass_auth {
         return (10001, name)
       } else {
-        raise @plugin_kit.Internal("缺少 DooTask 应用令牌，无法创建任务")
+        raise @plugin_kit.Internal("缺少应用令牌，无法创建任务")
       }
   }
   let client = self.make_client(tok)
@@ -600,7 +600,7 @@ pub async fn AppState::create_dootask_task(
     content~,
     owner=owner_ids,
   ) catch {
-    e => raise @plugin_kit.Internal("创建 DooTask 任务失败: \{@debug.to_string(e)}")
+    e => raise @plugin_kit.Internal("创建任务失败: \{@debug.to_string(e)}")
   }
   (created.id, created.name)
 }

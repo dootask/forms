@@ -683,7 +683,7 @@ pub async fn AppState::handle_request(
               conn,
               401,
               "INTERNAL_ONLY",
-              "此表单仅限 DooTask 内部成员填写，请在 DooTask 内打开",
+              "此表单仅限工作区内部成员填写，请在工作台内打开",
             )
             return
           }
@@ -858,7 +858,7 @@ pub async fn AppState::handle_request(
               conn,
               401,
               "INTERNAL_ONLY",
-              "此表单仅限 DooTask 内部成员填写",
+              "此表单仅限工作区内部成员填写",
             )
             return
           }
@@ -1483,7 +1483,7 @@ pub async fn AppState::handle_request(
           res["ok"] = Json::boolean(false)
           res["botReady"] = Json::boolean(bot.token is Some(_))
           res["error"] = Json::string(
-            "发送测试通知失败，请确认插件已在 DooTask 宿主内运行且已授权机器人接口权限",
+            "发送测试通知失败，请确认插件已在工作台宿主内运行且已授权机器人接口权限",
           )
           @plugin_kit.send_json(conn, 502, Json::object(res))
           return
